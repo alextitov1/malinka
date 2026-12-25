@@ -30,6 +30,9 @@
 **NVMe HAT**:
 
 - (malinka1)**Waveshare PCIe TO 2-CH M.2 HAT+ B (ASMedia ASM1182e `1b21:1182`, PCIe 2.0 x1):** 2 M.2 slots, both share the one x1 link
+  - PCIe 2.0 x1 is 500 MB/s (4 Gb/s) max in each direction, ~400-450 MB/s in practice, shared by both drives
+  - the link is the bottleneck for sequential transfers: the drives support PCIe 3.0 x4
+  - forcing the Pi 5 connector to PCIe 3.0 won't help, the ASM1182e switch is PCIe 2.0 only
 
 **Drives**:
 

@@ -1,3 +1,52 @@
+## Hardware
+
+**CPUs**:
+
+- (Pi5)**Cortex-A76 (BCM2712, 2.4 GHz):** NEON, CRC32, KVM, HEVC decode (4Kp60), dot product, half-precision float, LSE atomics, AES/GCM, SHA-1, SHA-256
+- (Pi4)**Cortex-A72 (BCM2711, 1.8 GHz):** NEON, CRC32, KVM, HEVC decode (4Kp60), H.264 decode (1080p60), H.264 encode (1080p30)
+
+**RAM**:
+
+- (Pi5)**LPDDR4X-4267 (8 GB, 32-bit):** ~17 GB/s peak, soldered, not upgradable
+- (Pi4)**LPDDR4-3200 (8 GB, 32-bit):** ~12.8 GB/s peak, soldered, not upgradable
+
+**USB controllers**:
+
+- (Pi5)**RP1 I/O chip (`1de4:0001`, PCIe 2.0 x4):** 2× USB 3.0, 2× USB 2.0, two separate xHCI controllers, so each USB 3.0 port gets its own 5 Gb/s
+- (Pi4)**VIA VL805 (`1106:3483`, PCIe 2.0 x1):** 2× USB 3.0, 2× USB 2.0, one xHCI controller, all ports share the one x1 link (~4 Gb/s)
+
+**Ethernet**:
+
+- (Pi5)**Cadence GEM in RP1 (`macb`, Broadcom BCM54213PE PHY):** 1 Gb/s, checksum offload, scatter-gather, TSO, jumbo frames (MTU up to 10222), PTP hardware timestamps, Wake-on-LAN
+- (Pi4)**Broadcom GENET v5 in BCM2711 (`bcmgenet`, Broadcom BCM54213PE PHY):** 1 Gb/s, checksum offload, scatter-gather
+
+**USB-SATA controllers**:
+
+- (malinka2)**Realtek RTL9201 (`0bda:9201`, USB 3.0, 5 Gb/s):** `uas`, TRIM works out of the box
+- (malinka3)**JMicron (`152d:0576`, USB 3.0, 5 Gb/s):** `uas`, (reports the SSD as HDD and hides TRIM, fixed by [99-malinka3-ssd.rules](alma/99-malinka3-ssd.rules))
+- (malinka3)**HitachiGST Touro Mobile Pro enclosure (`4971:1012`):** `usb-storage`
+- (not connected)**Other World Computing PA023U3 adapter cable (`7825:a2a4`):** problematic with `uas`, switch it off with `usb-storage.quirks=7825:a2a4:u`, see [usb3-sata issue](#usb3-sata-issue)
+
+**NVMe HAT**:
+
+- (malinka1)**Waveshare PCIe TO 2-CH M.2 HAT+ B (ASMedia ASM1182e `1b21:1182`, PCIe 2.0 x1):** 2 M.2 slots, both share the one x1 link
+
+**Drives**:
+
+- (malinka1)**HXY HYV256X3 (NVMe SSD, 256 GB):** boot, root
+- (malinka1)**SK hynix HFS256GD9TNG-62A0A (NVMe SSD, 256 GB):** Ceph OSD (whole disk)
+- (malinka2, malinka3)**"SSD 240GB" (no-name 2.5" SATA SSD, 240 GB, FW V0728A0):** boot, root, Ceph OSD (`sda3`)
+- (malinka3)**Hitachi Travelstar 7K750 HTS727575A9E364 (2.5" SATA HDD, 750 GB, 7200 rpm):** media library (`/mnt/hdd`), in the Touro enclosure
+
+```sh
+# where these values come from
+tr -d '\0' < /proc/device-tree/model
+lscpu
+lsblk -d -o NAME,SIZE,MODEL,TRAN,ROTA
+lsusb; lsusb -t                  # not installed on malinka1 and malinka2, see /sys/bus/usb/devices
+sudo smartctl -d sat -i /dev/sda # the drive's real model behind the USB bridge
+```
+
 ## Hard Drive
 
 ```sh

@@ -1,0 +1,26 @@
+# Rook-Ceph Operator Helm values
+
+# -- Enable loop devices for file-backed OSDs
+allowLoopDevices: true
+
+monitoring:
+  enabled: true
+
+# The bundled 1.1.1 chart still defaults to the 1.1.0 operator image.
+ceph-csi-operator:
+  controllerManager:
+    manager:
+      image:
+        tag: v1.1.1
+
+# -- Install the Ceph CSI operator subchart so it can reconcile CSI Driver resources
+csi:
+  installCsiOperator: true
+
+# -- Resource limits for the operator
+resources:
+  limits:
+    memory: 256Mi
+  requests:
+    cpu: 100m
+    memory: 128Mi

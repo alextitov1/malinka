@@ -1,0 +1,126 @@
+---
+# CephFS. The first data pool is the immutable default pool.
+apiVersion: ceph.rook.io/v1
+kind: CephFilesystem
+metadata:
+  name: cephfs-pool
+  namespace: rook-ceph
+spec:
+  preservePoolNames: true
+  metadataPool:
+    name: cephfs-pool-metadata
+    failureDomain: host
+    replicated:
+      size: 3
+    parameters:
+      min_size: "2"
+      pg_autoscale_mode: "on" # default on
+      # pg_num: "16"
+      pg_num_min: "4"
+  dataPools:
+    - name: cephfs-pool-3-2
+      failureDomain: host
+      replicated:
+        size: 3
+      parameters:
+        min_size: "2"
+        pg_autoscale_mode: "on" # default on
+        # pg_num: "8"
+        pg_num_min: "4"
+    - name: cephfs-pool-3-1
+      failureDomain: host
+      replicated:
+        size: 3
+      parameters:
+        min_size: "1"
+        pg_autoscale_mode: "on" # default on
+        # pg_num: "32"
+        pg_num_min: "4"
+    - name: cephfs-pool-2-1
+      failureDomain: host
+      replicated:
+        size: 2
+      parameters:
+        min_size: "1"
+        pg_autoscale_mode: "on" # default on
+        # pg_num: "32"
+        pg_num_min: "4"
+  preserveFilesystemOnDelete: false
+  metadataServer:
+    activeCount: 1
+    activeStandby: true
+    placement:
+      nodeAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            preference:
+              matchExpressions:
+                - key: hw
+                  operator: In
+                  values:
+                    - pi5
+      podAntiAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                    - rook-ceph-mds
+                - key: rook_file_system
+                  operator: In
+                  values:
+                    - cephfs-pool
+            topologyKey: kubernetes.io/hostname
+    resources:
+      limits:
+        memory: 256Mi
+      requests:
+        cpu: 100m
+        memory: 128Mi
+---
+# RBD pools named for replica count and minimum size.
+apiVersion: ceph.rook.io/v1
+kind: CephBlockPool
+metadata:
+  name: ceph-pool-2-1
+  namespace: rook-ceph
+spec:
+  failureDomain: host
+  replicated:
+    size: 2
+  parameters:
+    min_size: "1"
+    pg_autoscale_mode: "on" # default on
+    pg_num_min: "4"
+    # pg_num: "32"
+---
+apiVersion: ceph.rook.io/v1
+kind: CephBlockPool
+metadata:
+  name: ceph-pool-3-1
+  namespace: rook-ceph
+spec:
+  failureDomain: host
+  replicated:
+    size: 3
+  parameters:
+    min_size: "1"
+    pg_autoscale_mode: "on" # default on
+    pg_num_min: "1"
+    # pg_num: "32"
+---
+apiVersion: ceph.rook.io/v1
+kind: CephBlockPool
+metadata:
+  name: ceph-pool-3-2
+  namespace: rook-ceph
+spec:
+  failureDomain: host
+  replicated:
+    size: 3
+  parameters:
+    min_size: "2"
+    pg_autoscale_mode: "on" # default on
+    # pg_num: "32"
+    pg_num_min: "4"

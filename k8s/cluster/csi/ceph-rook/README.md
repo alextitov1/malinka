@@ -1,10 +1,16 @@
 <!-- AI agent don't edit this file, unless explicitly instructed -->
+# TODO
+
+- malinka1 root fs TRIM
+- reclaim space on Ceph .. discard mountOption etc
+- migrate to block storage where possible
+
 
 # Ceph
 
 ![ceph-cluster](../../../../docs/pics/ceph-cluster.svg)
 
-# Rook-Ceph
+## Rook-Ceph
 
 **Rook Ceph** - ceph operator for Kubernetes
 
@@ -22,17 +28,17 @@ helm repo update
 helm upgrade --install rook-ceph rook-release/rook-ceph \
   --namespace rook-ceph \
   --create-namespace \
-  -f k8s/cluster/csi/ceph-rook/operator-values.yaml
+  -f k8s/cluster/csi/ceph-rook/values-rook-ceph.yaml
 ```
 
 **3. Deploy a Ceph Cluster with the Rook Operator**
 
 ```bash
-kubectl apply -f k8s/cluster/csi/ceph-rook/cluster.yaml
+kubectl apply -f k8s/cluster/csi/ceph-rook/ceph-cluster.yaml
 ```
 
 
-# CSI Driver
+## CSI Driver
 
 A **CSI driver** is a storage plugin for Kubernetes (CSI = Container Storage Interface). When a pod asks for storage with a PVC, the driver creates the volume in Ceph and mounts it into the pod.
 
@@ -52,22 +58,23 @@ helm repo update
 ```bash
 helm upgrade --install ceph-csi-drivers ceph-csi/ceph-csi-drivers \
   --namespace rook-ceph \
-  -f k8s/cluster/csi/ceph-rook/driver-values.yaml
+  -f k8s/cluster/csi/ceph-rook/values-ceph-csi-drivers.yaml
 ```
 
 # StorageClass and CephBlockPool
 
 ```bash
-kubectl apply -f k8s/cluster/csi/ceph-rook/storage-class.yaml
+kubectl apply -f k8s/cluster/csi/ceph-rook/ceph-pools.yaml
+kubectl apply -f k8s/cluster/csi/ceph-rook/ceph-storage-classes.yaml
 ```
 
 ![ceph-csi](../../../../docs/pics/ceph-storageclass-pools.svg)
 
-# Debugging
+## Debugging
 
 Deploy the Toolbox for debugging
 ```bash
-kubectl apply -f k8s/cluster/csi/ceph-rook/toolbox.yaml
+kubectl apply -f k8s/cluster/csi/ceph-rook/debug-toolbox.yaml
 ```
 
 Check the Ceph cluster health from the toolbox:
@@ -88,10 +95,11 @@ kubectl -n rook-ceph logs deploy/rook-ceph-operator
 
 ```bash
 # Remove StorageClass & CephBlockPool
-kubectl delete -f k8s/cluster/csi/ceph-rook/storage-class.yaml
+kubectl delete -f k8s/cluster/csi/ceph-rook/ceph-storage-classes.yaml
+kubectl delete -f k8s/cluster/csi/ceph-rook/ceph-pools.yaml
 
 # Remove the Ceph Cluster
-kubectl delete -f k8s/cluster/csi/ceph-rook/cluster.yaml
+kubectl delete -f k8s/cluster/csi/ceph-rook/ceph-cluster.yaml
 
 # Remove the Operator
 helm uninstall rook-ceph -n rook-ceph

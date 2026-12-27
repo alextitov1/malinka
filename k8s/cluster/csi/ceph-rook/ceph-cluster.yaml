@@ -1,0 +1,159 @@
+#
+# Rook-Ceph CephCluster manifest
+#
+apiVersion: ceph.rook.io/v1
+kind: CephCluster
+metadata:
+  name: rook-ceph
+  namespace: rook-ceph
+spec:
+  cephVersion:
+    image: quay.io/ceph/ceph:v21.2.2-20261219
+    allowUnsupported: false
+
+  security:
+    cephx:
+      daemon:
+        keyRotationPolicy: KeyGeneration
+        keyGeneration: 2
+
+  dataDirHostPath: /var/lib/rook-cluster-01
+
+  priorityClassNames:
+    mon: system-node-critical
+
+  mon:
+    count: 3
+    allowMultiplePerNode: false
+
+  mgr:
+    count: 1
+    allowMultiplePerNode: false
+    modules:
+      - name: pg_autoscaler
+        enabled: true
+
+  dashboard:
+    enabled: true
+    ssl: false
+    prometheusEndpoint: http://prometheus-stack-kube-prom-prometheus.monitoring.svc:9090
+
+  monitoring:
+    enabled: true
+
+  # -- Ceph config options; Rook applies them with `ceph config set` on every
+  #    reconcile, so they survive a cluster rebuild.
+  cephConfig:
+    mgr:
+      mgr/dashboard/GRAFANA_API_URL: "http://grafana.monitoring.svc:80"
+      mgr/dashboard/GRAFANA_FRONTEND_API_URL: "https://grafana.k.4esnok.su"
+      # Dashboard login lifetime in seconds: 31 days (default 28800 = 8 h).
+      mgr/dashboard/jwt_token_ttl: "2678400"
+
+    global:
+      # mon_target_pg_per_osd: "100"
+      # mon_max_pg_per_osd: "250"
+      osd_pool_default_pg_num: "4" # starting PG count for new pools only (default 32)
+
+    osd:
+      # To relax BLUESTORE_SLOW_OP_ALERT
+      # to warn only while writes or reads are stalling
+      bluestore_slow_ops_warn_threshold: "5" # slow ops needed to warn (default 1)
+      bluestore_slow_ops_warn_lifetime: "300" #seconds a slow op counts towards the threshold (default 86400 = 24 h).
+      osd_memory_target: "939524096" # 896 MiB, Ceph's minimum
+      bdev_enable_discard: "true" # send TRIM to the SSDs when space is freed (default false)
+      bdev_async_discard_threads: "1" # send TRIM in the background so writes do not wait (default 0 = inline)
+    # osd.30:
+      # Known-bad SSD: hide BLUESTORE_SPURIOUS_READ_ERRORS for this OSD only.
+      # bluestore_warn_on_spurious_read_errors: "false"
+
+  # -- Mute warnings about the old "aes" CSI keys: the Raspberry Pi kernel does not support aes256k yet
+  healthCheck:
+    muteHealthWarning:
+      AUTH_INSECURE_CLIENT_KEY_TYPE:
+        policy: mute
+      AUTH_INSECURE_KEYS_ALLOWED:
+        policy: mute
+      AUTH_INSECURE_KEYS_CREATABLE:
+        policy: mute
+
+  # -- Crash collector for automatic crash reporting
+  crashCollector:
+    disable: true
+
+  # -- Resource limits for Ceph daemons (tuned for Raspberry Pi)
+  resources:
+    mon:
+      limits:
+        memory: 512Mi
+        # memory: 1024Mi
+      requests:
+        cpu: 100m
+        memory: 256Mi
+    mgr:
+      limits:
+        memory: 512Mi
+      requests:
+        cpu: 100m
+        memory: 256Mi
+    osd:
+      limits:
+        memory: 2048Mi
+      requests:
+        cpu: 100m
+        memory: 896Mi
+
+  storage:
+    # -- Do NOT use all nodes/devices automatically
+    useAllNodes: false
+    useAllDevices: false
+
+    # -- OSD devices per node.
+    nodes:
+      - name: malinka1
+        devices:
+          - name: nvme1n1
+      - name: malinka2
+        config:
+          # avoid as primary (0-1, default 1)
+          primaryAffinity: "0.8"
+        devices:
+          - name: /dev/malinka2_osd/sda3
+      - name: malinka3
+        config:
+          # avoid as primary (0-1, default 1)
+          primaryAffinity: "0.2"
+        devices:
+          - name: /dev/malinka3_osd/sda3
+
+  # -- Placement: tolerate taints and prefer the Pi 5 for monitors and managers
+  placement:
+    all:
+      tolerations:
+        - effect: NoSchedule
+          operator: Exists
+    mon:
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions:
+                - key: node-role.kubernetes.io/control-plane
+                  operator: Exists
+        # preferredDuringSchedulingIgnoredDuringExecution:
+        #   - weight: 100
+        #     preference:
+        #       matchExpressions:
+        #         - key: hw
+        #           operator: In
+        #           values:
+        #             - pi5
+    mgr:
+      nodeAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            preference:
+              matchExpressions:
+                - key: hw
+                  operator: In
+                  values:
+                    - pi5

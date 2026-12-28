@@ -29,6 +29,15 @@ type: kubernetes.io/rook   # must match the existing Secret's type
 spec:
   itemPath: vaults/malinka_r1/items/ceph-dashboard
 
+---
+apiVersion: onepassword.com/v1
+kind: OnePasswordItem
+metadata:
+  name: grafana-admin
+  namespace: monitoring
+spec:
+  itemPath: vaults/malinka_r1/items/grafana-admin
+
 # ---
 # ## op item create --category "Secure Note" --vault malinka_r1 --title arr-api-keys "SONARR_API_KEY[password]=$(get_secret mediaserver arr-api-keys SONARR_API_KEY)" "RADARR_API_KEY[password]=$(get_secret mediaserver arr-api-keys RADARR_API_KEY)" "PROWLARR_API_KEY[password]=$(get_secret mediaserver arr-api-keys PROWLARR_API_KEY)" "JELLYSEERR_API_KEY[password]=$(get_secret mediaserver arr-api-keys JELLYSEERR_API_KEY)"
 # apiVersion: onepassword.com/v1

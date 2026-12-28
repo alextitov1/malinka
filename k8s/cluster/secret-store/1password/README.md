@@ -41,7 +41,7 @@ helm repo update
 helm upgrade --install onepassword 1password/connect \
   --namespace onepassword \
   --version 2.4.4 \
-  -f k8s/cluster/secret-stores/1password/values-1password.yaml
+  -f k8s/cluster/secret-store/1password/values-1password.yaml
 ```
 
 ## Notes

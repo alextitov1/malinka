@@ -3,7 +3,6 @@
 
 - malinka1 root fs TRIM
 - reclaim space on Ceph .. discard mountOption etc
-- migrate to block storage where possible
 
 
 # Ceph

@@ -1,0 +1,70 @@
+
+---
+## op item create --category "Software License" --vault malinka_r1 --title kong-enterprise-license 'license[file]=k8s/cluster/kong/kong-lic.json'
+apiVersion: onepassword.com/v1
+kind: OnePasswordItem
+metadata:
+  name: kong-enterprise-license
+  namespace: kong
+spec:
+  itemPath: vaults/malinka_r1/items/kong-enterprise-license
+
+---
+apiVersion: onepassword.com/v1
+kind: OnePasswordItem
+metadata:
+  name: cloudflare-api-token-secret
+  namespace: cert-manager
+spec:
+  itemPath: vaults/malinka_r1/items/cf_api_token_4esnok_su_edit_certmanager_01
+
+
+---
+apiVersion: onepassword.com/v1
+kind: OnePasswordItem
+metadata:
+  name: rook-ceph-dashboard-password
+  namespace: rook-ceph
+type: kubernetes.io/rook   # must match the existing Secret's type
+spec:
+  itemPath: vaults/malinka_r1/items/ceph-dashboard
+
+# ---
+# ## op item create --category "Secure Note" --vault malinka_r1 --title arr-api-keys "SONARR_API_KEY[password]=$(get_secret mediaserver arr-api-keys SONARR_API_KEY)" "RADARR_API_KEY[password]=$(get_secret mediaserver arr-api-keys RADARR_API_KEY)" "PROWLARR_API_KEY[password]=$(get_secret mediaserver arr-api-keys PROWLARR_API_KEY)" "JELLYSEERR_API_KEY[password]=$(get_secret mediaserver arr-api-keys JELLYSEERR_API_KEY)"
+# apiVersion: onepassword.com/v1
+# kind: OnePasswordItem
+# metadata:
+#   name: arr-api-keys
+#   namespace: mediaserver
+# spec:
+#   itemPath: vaults/malinka_r1/items/arr-api-keys
+
+# ---
+# ## op item create --category "Secure Note" --vault malinka_r1 --title coturn "static-auth-secret[password]=$(get_secret nextcloud coturn static-auth-secret)"
+# apiVersion: onepassword.com/v1
+# kind: OnePasswordItem
+# metadata:
+#   name: coturn
+#   namespace: nextcloud
+# spec:
+#   itemPath: vaults/malinka_r1/items/coturn
+
+# ---
+# ## op item create --category "Secure Note" --vault malinka_r1 --title nextcloud-db "db-username[text]=$(get_secret nextcloud nextcloud-db db-username)" "db-password[password]=$(get_secret nextcloud nextcloud-db db-password)"
+# apiVersion: onepassword.com/v1
+# kind: OnePasswordItem
+# metadata:
+#   name: nextcloud-db
+#   namespace: nextcloud
+# spec:
+#   itemPath: vaults/malinka_r1/items/nextcloud-db
+
+# ---
+# ## op item create --category "Secure Note" --vault malinka_r1 --title nextcloud-redis "redis-password[password]=$(get_secret nextcloud nextcloud-redis redis-password)"
+# apiVersion: onepassword.com/v1
+# kind: OnePasswordItem
+# metadata:
+#   name: nextcloud-redis
+#   namespace: nextcloud
+# spec:
+#   itemPath: vaults/malinka_r1/items/nextcloud-redis

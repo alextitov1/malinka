@@ -16,6 +16,12 @@ ceph-csi-operator:
 # -- Install the Ceph CSI operator subchart so it can reconcile CSI Driver resources
 csi:
   installCsiOperator: true
+  # v3.18 and above require x86_64-v3, which vaio1 does not support
+  # rook supports two most recent CSI version
+  # v3.17.2
+  cephcsi:
+    repository: quay.io/cephcsi/cephcsi@sha256
+    tag: e93b8b689179bf4f5b501563e85780d2bc127b19bd9bbe36c52a6ceb0c51092d
 
 # -- Resource limits for the operator
 resources:

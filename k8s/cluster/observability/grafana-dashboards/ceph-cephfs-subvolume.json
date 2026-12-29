@@ -28,6 +28,32 @@
   "links": [],
   "panels": [
     {
+      "description": "",
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 9,
+      "options": {
+        "code": {
+          "language": "plaintext",
+          "showLineNumbers": false,
+          "showMiniMap": false
+        },
+        "content": "**This dashboard is expected to show \"No data\".** Prometheus and the Ceph exporters are working.\n\n- **Why:** Ceph only knows per-subvolume I/O if the client mounting the volume reports it. The cluster nodes mount CephFS with the kernel client, and their kernels are too old to report it (support was added in Linux 7.1).\n- **Brief blips are not real traffic:** they come from the Ceph manager handling CSI mount and unmount requests, and disappear after about 30 seconds.\n- **Used capacity instead:** query `kubelet_volume_stats_used_bytes` for the volume's PVC.",
+        "mode": "markdown"
+      },
+      "pluginVersion": "12.3.1",
+      "title": "Why is there no data?",
+      "type": "text"
+    },
+    {
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -66,7 +92,7 @@
         "h": 6,
         "w": 6,
         "x": 0,
-        "y": 0
+        "y": 5
       },
       "id": 7,
       "options": {
@@ -148,7 +174,7 @@
         "h": 6,
         "w": 6,
         "x": 6,
-        "y": 0
+        "y": 5
       },
       "id": 1,
       "options": {
@@ -230,7 +256,7 @@
         "h": 6,
         "w": 6,
         "x": 12,
-        "y": 0
+        "y": 5
       },
       "id": 2,
       "options": {
@@ -312,7 +338,7 @@
         "h": 6,
         "w": 6,
         "x": 18,
-        "y": 0
+        "y": 5
       },
       "id": 3,
       "options": {
@@ -428,7 +454,7 @@
         "h": 10,
         "w": 6,
         "x": 0,
-        "y": 6
+        "y": 11
       },
       "id": 8,
       "options": {
@@ -531,7 +557,7 @@
         "h": 10,
         "w": 6,
         "x": 6,
-        "y": 6
+        "y": 11
       },
       "id": 4,
       "options": {
@@ -645,7 +671,7 @@
         "h": 10,
         "w": 6,
         "x": 12,
-        "y": 6
+        "y": 11
       },
       "id": 5,
       "options": {
@@ -763,7 +789,7 @@
         "h": 10,
         "w": 6,
         "x": 18,
-        "y": 6
+        "y": 11
       },
       "id": 6,
       "options": {
@@ -819,7 +845,8 @@
   "refresh": "10s",
   "schemaVersion": 42,
   "tags": [
-    "overview"
+    "overview",
+    "no_data_"
   ],
   "templating": {
     "list": [

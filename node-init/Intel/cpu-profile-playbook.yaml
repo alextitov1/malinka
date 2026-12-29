@@ -1,0 +1,129 @@
+---
+# Controls CPU governor, turbo and fan profile on Intel Sony VAIO hosts.
+# The settings are applied immediately and restored on boot by a systemd unit.
+#
+# Run from the repo root:
+#   ansible-playbook node-init/Intel/cpu-profile-playbook.yaml
+#   ansible-playbook node-init/Intel/cpu-profile-playbook.yaml -e cpu_turbo=false
+#   ansible-playbook node-init/Intel/cpu-profile-playbook.yaml -e cpu_governor=performance -e fan_profile=balanced
+- name: Configure CPU and fan profile
+  hosts: '{{ host | default("vaio1") }}'
+  gather_facts: false
+  become: true
+
+  vars:
+    # How the CPU frequency is chosen:
+    #   schedutil    - follows the load reported by the kernel scheduler; quiet and responsive
+    #   ondemand     - jumps to a high frequency under load, drops back when idle
+    #   conservative - like ondemand, but steps up and down gradually; slower to react
+    #   performance  - always the maximum frequency; fastest, hottest and loudest
+    #   powersave    - always the minimum frequency (800 MHz on vaio1); very slow
+    #   userspace    - fixed frequency set by hand via scaling_setspeed; not useful here
+    cpu_governor: schedutil
+
+    # Short boosts above the base frequency:
+    #   true  - allowed (up to 3.1 GHz on vaio1); faster bursts, more heat
+    #   false - capped at the base frequency (about 2.5 GHz on vaio1); cooler and quieter
+    cpu_turbo: false
+
+    # Sony firmware cooling profile:
+    #   silent      - favours low fan noise; the CPU may run hotter
+    #   balanced    - compromise between noise and temperature
+    #   performance - favours cooling; the loudest
+    fan_profile: silent
+
+    cpu_profile_unit: cpu-profile.service
+    cpu_sysfs: /sys/devices/system/cpu
+    sony_sysfs: /sys/devices/platform/sony-laptop
+    no_turbo: "{{ '0' if cpu_turbo | bool else '1' }}"
+    wanted_settings: "{{ [cpu_governor, no_turbo, fan_profile] }}"
+    # One line per setting; extra lines appear if the cores have different governors
+    read_settings_cmd: |
+      set -e
+      sort -u {{ cpu_sysfs }}/cpu*/cpufreq/scaling_governor
+      cat {{ cpu_sysfs }}/intel_pstate/no_turbo
+      cat {{ sony_sysfs }}/thermal_control
+
+  tasks:
+    - name: Read supported governors and fan profiles
+      ansible.builtin.command: "cat {{ item }}"
+      loop:
+        - "{{ cpu_sysfs }}/cpu0/cpufreq/scaling_available_governors"
+        - "{{ sony_sysfs }}/thermal_profiles"
+      register: supported
+      changed_when: false
+      check_mode: false
+
+    - name: Validate requested settings
+      ansible.builtin.assert:
+        that:
+          - cpu_governor in supported.results[0].stdout.split()
+          - fan_profile in supported.results[1].stdout.split()
+        fail_msg: >-
+          Supported governors: {{ supported.results[0].stdout }};
+          supported fan profiles: {{ supported.results[1].stdout }}
+        quiet: true
+
+    - name: Read current settings # noqa: command-instead-of-shell
+      ansible.builtin.shell: "{{ read_settings_cmd }}"
+      register: current_settings
+      changed_when: false
+      check_mode: false
+
+    - name: Show current and requested settings
+      ansible.builtin.debug:
+        msg:
+          - "Order: governor, no_turbo, fan profile"
+          - "Current: {{ current_settings.stdout_lines | join(', ') }}"
+          - "Requested: {{ wanted_settings | join(', ') }}"
+
+    - name: Install systemd unit
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/{{ cpu_profile_unit }}"
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by Ansible: node-init/Intel/cpu-profile-playbook.yaml
+          [Unit]
+          Description=Set CPU governor, turbo and fan profile
+
+          [Service]
+          Type=oneshot
+          RemainAfterExit=yes
+          ExecStart=/bin/sh -c 'echo {{ cpu_governor }} | tee {{ cpu_sysfs }}/cpu*/cpufreq/scaling_governor'
+          ExecStart=/bin/sh -c 'echo {{ no_turbo }} > {{ cpu_sysfs }}/intel_pstate/no_turbo'
+          ExecStart=/bin/sh -c 'echo {{ fan_profile }} > {{ sony_sysfs }}/thermal_control'
+
+          [Install]
+          WantedBy=multi-user.target
+      register: unit_file
+
+    - name: Enable the unit on boot
+      ansible.builtin.systemd_service:
+        name: "{{ cpu_profile_unit }}"
+        enabled: true
+        daemon_reload: true
+      when: not ansible_check_mode # the unit doesn't exist yet on a first dry run
+
+    # Also corrects settings that were changed by hand since the last run
+    - name: Apply settings # noqa: no-handler
+      ansible.builtin.systemd_service:
+        name: "{{ cpu_profile_unit }}"
+        state: restarted
+      when:
+        - not ansible_check_mode
+        - unit_file is changed or current_settings.stdout_lines != wanted_settings
+
+    - name: Read settings after the change # noqa: command-instead-of-shell
+      ansible.builtin.shell: "{{ read_settings_cmd }}"
+      register: applied_settings
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Verify settings
+      ansible.builtin.assert:
+        that: applied_settings.stdout_lines == wanted_settings
+        fail_msg: "Expected {{ wanted_settings }}, got {{ applied_settings.stdout_lines }}"
+        success_msg: "Active: {{ applied_settings.stdout_lines | join(', ') }}"
+      when: not ansible_check_mode

@@ -1,0 +1,131 @@
+---
+# Exports hardware and disk metrics to Prometheus through node-exporter.
+#
+# Two systemd timers run hw-metrics.py, which writes hardware.prom and
+# disks.prom to the folder read by node-exporter's textfile collector.
+# The script only exports what a machine has, so it also covers vaio1.
+#
+# Run from the repo root:
+#   ansible-playbook node-init/services/monitoring/hw-metrics-playbook.yaml
+#   ansible-playbook node-init/services/monitoring/hw-metrics-playbook.yaml -e host=malinka3
+- name: Install hardware metrics collector
+  hosts: '{{ host | default("kube_node") }}'
+  gather_facts: false
+  become: true
+
+  vars:
+    # Mounted into node-exporter, see value-kube-prometheus-stack.yaml
+    textfile_dir: /var/lib/node-exporter-textfile
+    script_path: /usr/local/sbin/hw-metrics.py
+    # How often each group is collected. Reading disks too often can keep
+    # sleeping hard drives awake.
+    intervals:
+      hardware: 30s
+      disks: 10min
+
+  tasks:
+    - name: Install smartctl
+      ansible.builtin.dnf:
+        name: smartmontools
+        state: present
+
+    - name: Create the metrics folder
+      ansible.builtin.file:
+        path: "{{ textfile_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install the collector script
+      ansible.builtin.copy:
+        src: hw-metrics.py
+        dest: "{{ script_path }}"
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install the service
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/hw-metrics@.service
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by Ansible: node-init/services/monitoring
+          [Unit]
+          Description=Collect %i metrics for node-exporter
+
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/bin/python3 -I {{ script_path }} %i --output-dir {{ textfile_dir }}
+          TimeoutStartSec=120
+          # Without this, every run adds start and finish lines to the journal
+          LogLevelMax=notice
+          ProtectSystem=strict
+          ReadWritePaths={{ textfile_dir }}
+          ProtectHome=yes
+
+    - name: Install the timers
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/hw-metrics-{{ item.key }}.timer"
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by Ansible: node-init/services/monitoring
+          [Unit]
+          Description=Collect {{ item.key }} metrics every {{ item.value }}
+
+          [Timer]
+          Unit=hw-metrics@{{ item.key }}.service
+          OnBootSec=30s
+          OnUnitActiveSec={{ item.value }}
+          AccuracySec=1s
+
+          [Install]
+          WantedBy=timers.target
+      loop: "{{ intervals | dict2items }}"
+      notify: Restart timers
+
+    # Runs the collector once, so a broken setup fails here and not silently later
+    - name: Collect metrics once
+      ansible.builtin.systemd_service:
+        name: "hw-metrics@{{ item }}.service"
+        state: restarted # waits for the run to finish
+        daemon_reload: true
+      loop: "{{ intervals.keys() | list }}"
+      changed_when: false
+      when: not ansible_check_mode # the units don't exist yet on a first dry run
+
+    - name: Enable the timers
+      ansible.builtin.systemd_service:
+        name: "hw-metrics-{{ item }}.timer"
+        enabled: true
+        state: started
+      loop: "{{ intervals.keys() | list }}"
+      when: not ansible_check_mode
+
+    - name: Find failed readings
+      ansible.builtin.command: >-
+        grep -hE '^host_collector_success.* 0$'
+        {{ textfile_dir }}/hardware.prom {{ textfile_dir }}/disks.prom
+      register: failed_readings
+      changed_when: false
+      failed_when: failed_readings.rc > 1 # 1 means that nothing failed
+      when: not ansible_check_mode
+
+    - name: Check that every reading works
+      ansible.builtin.assert:
+        that: failed_readings.stdout | length == 0
+        fail_msg: "Failed: {{ failed_readings.stdout_lines }}. See journalctl -u 'hw-metrics@*'"
+        success_msg: All readings work
+      when: not ansible_check_mode
+
+  handlers:
+    - name: Restart timers
+      ansible.builtin.systemd_service:
+        name: "hw-metrics-{{ item }}.timer"
+        state: restarted
+      loop: "{{ intervals.keys() | list }}"
+      when: not ansible_check_mode

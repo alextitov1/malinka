@@ -1,10 +1,11 @@
 
 
-kubectl delete -f k8s/cluster/csi/ceph-rook/storage-class.yaml
+kubectl delete -f k8s/cluster/csi/ceph-rook/ceph-storage-classes.yaml
+kubectl delete -f k8s/cluster/csi/ceph-rook/ceph-pools.yaml
 
 sleep 10
 
-kubectl delete -f k8s/cluster/csi/ceph-rook/cluster.yaml
+kubectl delete -f k8s/cluster/csi/ceph-rook/ceph-cluster.yaml
 
 sleep 10
 

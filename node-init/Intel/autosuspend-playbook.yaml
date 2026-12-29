@@ -1,0 +1,297 @@
+---
+# Suspends vaio1 to RAM at night and wakes it in the morning, and turns on
+# Wake-on-LAN so that it can also be woken on request.
+#
+#   sleep_at  drain the node, wait until its volumes are detached, suspend
+#   wake_at   the hardware clock wakes it; uncordon, move the listed pods back
+#
+# If the node can't be drained, it stays awake and is uncordoned again.
+# After waking early (Wake-on-LAN), it stays up until the next sleep_at.
+#
+# Run from the repo root:
+#   ansible-playbook node-init/Intel/autosuspend-playbook.yaml
+#   ansible-playbook node-init/Intel/autosuspend-playbook.yaml -e sleep_at=01:30 -e wake_at=08:00
+#   ansible-playbook node-init/Intel/autosuspend-playbook.yaml -e autosuspend_enabled=false
+#
+# On vaio1:
+#   sudo systemd-run /usr/local/sbin/autosuspend test '+5 minutes'  # full cycle, wakes after 5 minutes
+#   sudo systemctl start --no-block autosuspend                     # sleep now, until wake_at
+#   journalctl -t autosuspend                                       # what happened
+#
+# Wake it now, from the repo root (the packet must come from vaio1's own network):
+#   ansible-playbook node-init/Intel/wake-playbook.yaml
+- name: Configure nightly suspend and Wake-on-LAN
+  hosts: '{{ host | default("vaio1") }}'
+  gather_facts: false
+  become: true
+
+  vars:
+    # Local time of the machine, HH:MM
+    sleep_at: "00:00"
+    wake_at: "10:00"
+    # false - keep everything installed, but don't sleep at night
+    autosuspend_enabled: true
+
+    # NetworkManager profile and network card used for Wake-on-LAN
+    wol_connection: enp5s0
+    wol_interface: enp5s0
+
+    # Pods to restart after waking if they run on another node, because the
+    # scheduler never moves running pods by itself. It usually picks the
+    # emptied node, but only a node affinity makes that a rule.
+    move_back:
+      # - namespace: mediaserver
+      #   selector: app=jellyfin
+      - namespace: monitoring
+        selector: app.kubernetes.io/name=prometheus
+      # - namespace: monitoring
+      #   selector: app.kubernetes.io/name=tempo
+
+    script_path: /usr/local/sbin/autosuspend
+    kubectl_path: /usr/local/bin/kubectl
+    node_kubeconfig: /etc/kubernetes/autosuspend.conf
+    # Exists while the node is cordoned by the script, and not by a person
+    state_file: /var/lib/autosuspend/cordoned
+    # Used on this machine to create the account below
+    admin_kubectl: "kubectl --kubeconfig {{ playbook_dir }}/../../inventory/artifacts/admin.conf"
+    account: "autosuspend-{{ inventory_hostname }}"
+
+  tasks:
+    - name: Validate the times
+      ansible.builtin.assert:
+        that:
+          - sleep_at is match('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+          - wake_at is match('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+          - sleep_at != wake_at
+        fail_msg: "sleep_at and wake_at must be different HH:MM times, got {{ sleep_at }} and {{ wake_at }}"
+        quiet: true
+
+    ### Wake-on-LAN
+    - name: Read the saved Wake-on-LAN setting
+      ansible.builtin.command: "nmcli -g 802-3-ethernet.wake-on-lan connection show {{ wol_connection }}"
+      register: wol_saved
+      changed_when: false
+      check_mode: false
+
+    - name: Save Wake-on-LAN in the connection profile
+      ansible.builtin.command: "nmcli connection modify {{ wol_connection }} 802-3-ethernet.wake-on-lan magic"
+      when: wol_saved.stdout | trim != 'magic'
+      changed_when: true
+
+    - name: Read the active Wake-on-LAN setting
+      ansible.builtin.command: "ethtool {{ wol_interface }}"
+      register: wol_active
+      changed_when: false
+      check_mode: false
+
+    # The saved setting only applies when the connection starts. This avoids
+    # a reconnect, which would interrupt the node's network.
+    - name: Turn on Wake-on-LAN now
+      ansible.builtin.command: "ethtool -s {{ wol_interface }} wol g"
+      when: wol_active.stdout is not search('\sWake-on:\s+g')
+      changed_when: true
+
+    ### Hardware clock
+    - name: Read the hardware clock mode
+      ansible.builtin.command: timedatectl show --property=LocalRTC --value
+      register: local_rtc
+      changed_when: false
+      check_mode: false
+
+    # In local time, the alarm is an hour off on the nights when daylight
+    # saving starts or ends.
+    - name: Keep the hardware clock in UTC
+      ansible.builtin.command: timedatectl set-local-rtc 0
+      when: local_rtc.stdout | trim == 'yes'
+      changed_when: true
+
+    ### Cluster access
+    - name: Create the cluster account
+      ansible.builtin.command:
+        cmd: >-
+          {{ admin_kubectl }} apply -f -
+          {{ '--dry-run=server' if ansible_check_mode else '' }}
+        stdin: "{{ lookup('ansible.builtin.template', 'autosuspend-rbac.yaml.j2') }}"
+      delegate_to: localhost
+      become: false
+      check_mode: false # the command itself does a dry run
+      register: rbac
+      changed_when: rbac.stdout is search('created|configured')
+
+    - name: Read the account token
+      ansible.builtin.command: >-
+        {{ admin_kubectl }} -n kube-system get secret {{ account }}
+        -o go-template={% raw %}'{{ .data.token | base64decode }}'{% endraw %}
+      delegate_to: localhost
+      become: false
+      register: token
+      # The cluster fills in the token shortly after the secret is created
+      until: token.rc == 0 and token.stdout is match('^eyJ')
+      retries: 10
+      delay: 2
+      changed_when: false
+      no_log: true
+      when: not ansible_check_mode # the account doesn't exist yet on a first dry run
+
+    - name: Read the node's Kubernetes version
+      ansible.builtin.command: >-
+        {{ admin_kubectl }} get node {{ inventory_hostname }}
+        -o jsonpath={.status.nodeInfo.kubeletVersion}
+      delegate_to: localhost
+      become: false
+      register: kube_version_live
+      changed_when: false
+      check_mode: false
+
+    # Kubespray installs kubectl only on control plane nodes
+    - name: Install kubectl
+      ansible.builtin.get_url:
+        url: "{{ kubectl_url }}"
+        checksum: "sha256:{{ kubectl_url }}.sha256"
+        dest: "{{ kubectl_path }}"
+        owner: root
+        group: root
+        mode: "0755"
+      vars:
+        kubectl_url: "https://dl.k8s.io/release/{{ kube_version_live.stdout }}/bin/linux/amd64/kubectl"
+
+    - name: Install the kubeconfig
+      ansible.builtin.copy:
+        dest: "{{ node_kubeconfig }}"
+        owner: root
+        group: root
+        mode: "0600"
+        content: |
+          # Managed by Ansible: node-init/Intel/autosuspend-playbook.yaml
+          apiVersion: v1
+          kind: Config
+          current-context: autosuspend
+          clusters:
+            - name: local
+              cluster:
+                # Local proxy to all API servers, also used by kubelet
+                server: https://localhost:6443
+                certificate-authority: /etc/kubernetes/ssl/ca.crt
+          contexts:
+            - name: autosuspend
+              context:
+                cluster: local
+                user: {{ account }}
+          users:
+            - name: {{ account }}
+              user:
+                token: {{ token.stdout | default('') }}
+      no_log: true
+
+    ### Script and units
+    - name: Create the state folder
+      ansible.builtin.file:
+        path: "{{ state_file | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install the script
+      ansible.builtin.template:
+        src: autosuspend.sh.j2
+        dest: "{{ script_path }}"
+        owner: root
+        group: root
+        mode: "0755"
+        validate: bash -n %s
+
+    - name: Install the systemd units
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/{{ item.name }}"
+        owner: root
+        group: root
+        mode: "0644"
+        content: "{{ item.content }}"
+      loop:
+        - name: autosuspend.service
+          content: |
+            # Managed by Ansible: node-init/Intel/autosuspend-playbook.yaml
+            [Unit]
+            Description=Drain this node, suspend it and restore it after waking
+
+            [Service]
+            Type=oneshot
+            SyslogIdentifier=autosuspend
+            ExecStart={{ script_path }} sleep
+            # Also runs when the first step fails, so the node never stays cordoned
+            ExecStopPost={{ script_path }} wake
+            TimeoutStartSec=infinity
+            TimeoutStopSec=30min
+
+        - name: autosuspend.timer
+          content: |
+            # Managed by Ansible: node-init/Intel/autosuspend-playbook.yaml
+            [Unit]
+            Description=Suspend this node every night
+
+            [Timer]
+            OnCalendar=*-*-* {{ sleep_at }}:00
+            AccuracySec=1s
+            # Don't catch up on a missed night after booting in the morning
+            Persistent=false
+
+            [Install]
+            WantedBy=timers.target
+
+        - name: autosuspend-recover.service
+          content: |
+            # Managed by Ansible: node-init/Intel/autosuspend-playbook.yaml
+            [Unit]
+            Description=Uncordon this node if it lost power while suspended
+            Wants=network-online.target
+            After=network-online.target kubelet.service
+            ConditionPathExists={{ state_file }}
+
+            [Service]
+            Type=oneshot
+            SyslogIdentifier=autosuspend
+            ExecStart={{ script_path }} wake
+            TimeoutStartSec=30min
+
+            [Install]
+            WantedBy=multi-user.target
+      loop_control:
+        label: "{{ item.name }}"
+      notify: Restart the timer
+
+    - name: Enable recovery on boot
+      ansible.builtin.systemd_service:
+        name: autosuspend-recover.service
+        enabled: true
+        daemon_reload: true
+      when: not ansible_check_mode # the units don't exist yet on a first dry run
+
+    - name: Set the nightly timer
+      ansible.builtin.systemd_service:
+        name: autosuspend.timer
+        enabled: "{{ autosuspend_enabled | bool }}"
+        state: "{{ 'started' if autosuspend_enabled | bool else 'stopped' }}"
+      when: not ansible_check_mode
+
+    ### Checks
+    - name: Check cluster access, Wake-on-LAN and the wake alarm
+      ansible.builtin.command: "{{ script_path }} check"
+      register: self_check
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Show the result
+      ansible.builtin.debug:
+        msg: "{{ self_check.stdout_lines }}"
+      when: not ansible_check_mode
+
+  handlers:
+    - name: Restart the timer
+      ansible.builtin.systemd_service:
+        name: autosuspend.timer
+        state: restarted
+        daemon_reload: true
+      when:
+        - not ansible_check_mode
+        - autosuspend_enabled | bool

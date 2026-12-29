@@ -1,0 +1,77 @@
+# Account used by /usr/local/sbin/autosuspend on {{ inventory_hostname }}.
+# Applied by autosuspend-playbook.yaml.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ account }}
+  namespace: kube-system
+---
+# A token that doesn't expire: the node can't renew one while it is asleep
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ account }}
+  namespace: kube-system
+  annotations:
+    kubernetes.io/service-account.name: {{ account }}
+type: kubernetes.io/service-account-token
+---
+# What `kubectl drain` needs. Evictions can't be limited to one node.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ account }}
+rules:
+  - apiGroups: [""]
+    resources: [nodes]
+    resourceNames: [{{ inventory_hostname }}]
+    verbs: [get, patch]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [pods/eviction]
+    verbs: [create]
+  - apiGroups: [apps]
+    resources: [daemonsets]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ account }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ account }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ account }}
+    namespace: kube-system
+{% for namespace in move_back | map(attribute='namespace') | unique %}
+---
+# Restarting pods after waking, so that they move back
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ account }}
+  namespace: {{ namespace }}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ account }}
+  namespace: {{ namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ account }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ account }}
+    namespace: kube-system
+{% endfor %}

@@ -1,0 +1,31 @@
+---
+# Wakes vaio1 with a Wake-on-LAN packet and waits until it answers.
+# The packet is sent from a Pi, because it must come from vaio1's own network.
+# Wake-on-LAN is turned on by autosuspend-playbook.yaml.
+#
+# Run from the repo root:
+#   ansible-playbook node-init/Intel/wake-playbook.yaml
+#   ansible-playbook node-init/Intel/wake-playbook.yaml -e sender=malinka2
+- name: Wake a suspended node
+  hosts: '{{ host | default("vaio1") }}'
+  gather_facts: false
+  become: false
+
+  vars:
+    sender: malinka1
+    wol_mac: "f0:bf:97:ea:f2:76"
+    wol_broadcast: 10.100.1.255
+
+  tasks:
+    - name: Send the wake packet
+      community.general.wakeonlan:
+        mac: "{{ wol_mac }}"
+        broadcast: "{{ wol_broadcast }}"
+      delegate_to: "{{ sender }}"
+
+    - name: Wait until the node answers
+      ansible.builtin.wait_for:
+        host: "{{ hostvars[inventory_hostname].ansible_host }}"
+        port: 22
+        timeout: 120
+      delegate_to: "{{ sender }}"

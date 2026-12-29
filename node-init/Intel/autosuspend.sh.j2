@@ -1,0 +1,151 @@
+#!/bin/bash
+# Managed by Ansible: node-init/Intel/autosuspend-playbook.yaml
+#
+#   autosuspend sleep [TIME]  drain the node and suspend it until TIME
+#   autosuspend wake          uncordon the node and move pods back
+#   autosuspend test [TIME]   both, one after the other
+#   autosuspend check         test the setup without changing anything
+#
+# TIME is anything `date -d` accepts, such as 10:00 or '+5 minutes'.
+set -euo pipefail
+
+export KUBECONFIG={{ node_kubeconfig }}
+KUBECTL={{ kubectl_path }}
+NODE={{ inventory_hostname }}
+WAKE_AT={{ wake_at }}
+WOL_INTERFACE={{ wol_interface }}
+STATE_FILE={{ state_file }}
+# "namespace selector"
+MOVE_BACK=(
+{% for item in move_back %}
+  "{{ item.namespace }} {{ item.selector }}"
+{% endfor %}
+)
+
+die() {
+  echo "ERROR: $*" >&2
+  exit 1
+}
+
+kube() { "$KUBECTL" --request-timeout=20s "$@"; }
+
+node_field() { kube get node "$NODE" -o jsonpath="$1"; }
+
+# wait_for SECONDS COMMAND...
+wait_for() {
+  local tries=$(($1 / 5))
+  shift
+  until "$@"; do
+    ((tries-- > 0)) || return 1
+    sleep 5
+  done
+}
+
+node_ready() {
+  local status
+  status=$(node_field '{.status.conditions[?(@.type=="Ready")].status}') || return 1
+  [[ $status == True ]]
+}
+
+node_schedulable() {
+  local taints
+  taints=$(node_field '{.spec.taints[*].key}') || return 1
+  [[ $taints != *node.kubernetes.io/* ]]
+}
+
+volumes_detached() {
+  local volumes
+  volumes=$(node_field '{.status.volumesInUse[*]}{.status.volumesAttached[*].name}') || return 1
+  [[ -z $volumes ]]
+}
+
+# Prints TIME in Unix seconds. A clock time that has passed means tomorrow.
+wake_epoch() {
+  local epoch
+  epoch=$(date -d "$1" +%s) || return 1
+  if ((epoch <= $(date +%s))); then
+    epoch=$(date -d "tomorrow $1" +%s) || return 1
+  fi
+  echo "$epoch"
+}
+
+do_sleep() {
+  local wake_time=$1 cordoned epoch
+  wake_epoch "$wake_time" >/dev/null || die "invalid time: $wake_time"
+
+  if [[ ! -e $STATE_FILE ]]; then
+    cordoned=$(node_field '{.spec.unschedulable}') || die "can't reach the cluster, staying awake"
+    if [[ $cordoned == true ]]; then
+      echo "The node was cordoned by hand, staying awake"
+      return
+    fi
+    touch "$STATE_FILE"
+  fi
+
+  echo "Draining $NODE"
+  # No request timeout here: evictions can take a while
+  "$KUBECTL" drain "$NODE" --ignore-daemonsets --delete-emptydir-data --timeout=10m ||
+    die "drain failed, staying awake"
+
+  # A volume still attached to a sleeping node can't be used by another one
+  wait_for 300 volumes_detached || die "volumes are still attached, staying awake"
+
+  epoch=$(wake_epoch "$wake_time") || die "invalid time: $wake_time"
+  echo "Suspending until $(date -d "@$epoch")"
+  sync
+  rtcwake --mode mem --time "$epoch" || die "suspend failed"
+  echo "Woke up"
+}
+
+do_wake() {
+  local item namespace selector pods
+  [[ -e $STATE_FILE ]] || return 0
+
+  wait_for 900 node_ready || die "the node isn't Ready, leaving it cordoned"
+  wait_for 60 kube uncordon "$NODE" || die "can't uncordon the node"
+  rm -f "$STATE_FILE"
+  wait_for 120 node_schedulable || die "the node still has taints, not moving pods back"
+
+  for item in "${MOVE_BACK[@]}"; do
+    read -r namespace selector <<<"$item"
+    pods=$(kube -n "$namespace" get pods -l "$selector" \
+      --field-selector "spec.nodeName!=$NODE" -o name) || continue
+    [[ -n $pods ]] || continue
+    # shellcheck disable=SC2086 # one pod per word
+    kube -n "$namespace" delete --wait=false $pods || true
+  done
+  echo "$NODE is back"
+}
+
+do_check() {
+  local item verb_resource
+  node_ready || die "can't read the node, or it isn't Ready"
+  kube auth can-i --quiet patch "nodes/$NODE" --all-namespaces || die "not allowed to cordon the node"
+  for verb_resource in "list pods" "create pods --subresource=eviction" "get daemonsets.apps"; do
+    # shellcheck disable=SC2086 # several words
+    kube auth can-i --quiet $verb_resource --all-namespaces || die "not allowed to $verb_resource"
+  done
+  for item in "${MOVE_BACK[@]}"; do
+    kube auth can-i --quiet delete pods -n "${item%% *}" || die "not allowed to delete pods in ${item%% *}"
+  done
+  echo "Cluster access: OK"
+
+  ethtool "$WOL_INTERFACE" | grep '^\s*Wake-on: .*g' >/dev/null || die "Wake-on-LAN is off"
+  echo "Wake-on-LAN: on, MAC $(cat "/sys/class/net/$WOL_INTERFACE/address")"
+
+  grep -qw deep /sys/power/mem_sleep || die "suspend to RAM isn't supported"
+  rtcwake --dry-run --mode mem --time "$(wake_epoch "$WAKE_AT")" >/dev/null || die "the wake alarm doesn't work"
+  echo "Next wake alarm if suspended now: $(date -d "@$(wake_epoch "$WAKE_AT")")"
+}
+
+case ${1:-} in
+  sleep) do_sleep "${2:-$WAKE_AT}" ;;
+  wake) do_wake ;;
+  test)
+    # In a subshell, so that a failure still leads to the wake step
+    (do_sleep "${2:-+5 minutes}") || echo "Sleep failed, restoring the node" >&2
+    do_wake
+    ;;
+  check) do_check ;;
+  *) die "usage: autosuspend sleep [TIME] | wake | test [TIME] | check" ;;
+esac

@@ -9,6 +9,7 @@ ansible-playbook node-init/Intel/autosuspend-playbook.yaml
 
 # sleep on request
 sudo systemctl start --no-block autosuspend
+ansible vaio1 -a "systemctl start --no-block autosuspend"
 
 # wake up on request
 ansible-playbook node-init/Intel/wake-playbook.yaml

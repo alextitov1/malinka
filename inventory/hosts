@@ -21,6 +21,12 @@ zfs_hosts:
   hosts:
     malinka1:
 
+# Node with the media library HDD, exported over NFS
+# (k8s/cluster/csi/csi-driver-nfs).
+media_hdd_hosts:
+  hosts:
+    malinka3:
+
 servers:
   hosts:
     vaio1:
@@ -48,3 +54,4 @@ kube_node:
     malinka1:
     malinka2:
     malinka3:
+    vaio1:

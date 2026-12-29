@@ -40,3 +40,30 @@ cat k8s/cluster/kong/README.md
 ```sh
 ansible-playbook -i inventory/hosts playbooks/kubespray/kubespray-playbook.yaml --tags metallb
 ```
+## Kubespray and K8S cluster upgrade
+
+### Update Kubespray
+
+1. Choose a Kubespray release supported by the installed Ansible/Python environment.
+2. Update the `version` value in `ansible-galaxy-requirements.yaml`.
+3. Reinstall the collection:
+
+```sh
+ansible-galaxy collection install -r ansible-galaxy-requirements.yaml --force
+```
+4. if required, update the ansible version
+```
+ python3.12 -m pip install -r pip-requirements.txt
+```
+
+
+### Upgrade Kubernetes
+
+1. Update `kube_version` in `inventory/group_vars/k8s_cluster/k8s-cluster.yaml`.
+2. Upgrade one Kubernetes minor version at a time and test the cluster after each step.
+3. Run the Kubespray cluster playbook:
+
+```sh
+ansible-playbook playbooks/kubespray/kubespray-playbook.yaml -e '{"upgrade_cluster_setup": true}'
+```
+

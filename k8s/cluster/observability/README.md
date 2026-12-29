@@ -2,7 +2,6 @@ TODO
 
 - pi in memory logs
 - Kubernetes API and etcd tracing: etcd on malinka3 is already slow.
-- grafana dashboard management
 
 # Observability stack
 
@@ -79,7 +78,7 @@ Apps send traces to Tempo with OpenTelemetry (OTLP). It works inside the cluster
 
 Trace sources:
 
-- Grafana: `tracing.opentelemetry` in `kube-prometheus-stack-values.yaml`
+- Grafana: `tracing.opentelemetry` in `value-kube-prometheus-stack.yaml`
 
 - Kong: every request, see [opentelemetry-plugin.yaml](../kong/opentelemetry-plugin.yaml)
 
@@ -98,7 +97,7 @@ helm upgrade --install tempo grafana-community/tempo \
 
 **2. Add the Grafana datasource**
 
-The file holds both the Loki and Tempo datasources.
+The file holds the Loki, Tempo and Ceph dashboard datasources.
 
 ```bash
 kubectl apply -f k8s/cluster/observability/grafana-datasources.yaml
@@ -118,7 +117,7 @@ New traces appear in search after about a minute.
 
 **Metrics from traces**
 
-Tempo counts requests and their times, per site, and sends the numbers to Prometheus (`metricsGenerator` in `values-tempo.yaml`). Prometheus accepts them because of `enableRemoteWriteReceiver` in `kube-prometheus-stack-values.yaml`.
+Tempo counts requests and their times, per site, and sends the numbers to Prometheus (`metricsGenerator` in `values-tempo.yaml`). Prometheus accepts them because of `enableRemoteWriteReceiver` in `value-kube-prometheus-stack.yaml`.
 
 
 # Prometheus and Grafana
@@ -167,10 +166,56 @@ helm upgrade --install prometheus-stack prometheus-community/kube-prometheus-sta
   --namespace monitoring \
   --create-namespace \
   --version 96.2.1 \
-  -f k8s/cluster/observability/kube-prometheus-stack-values.yaml
+  -f k8s/cluster/observability/value-kube-prometheus-stack.yaml
 ```
 
 ## Grafana dashboards
 
-TBD
+
+**Deploy**
+
+```bash
+# Preview the changes
+kubectl diff --server-side -k k8s/cluster/observability/grafana-dashboards
+
+# Apply
+kubectl apply --server-side -k k8s/cluster/observability/grafana-dashboards
+```
+
+`--server-side` is required: `ceph-node-exporter.json` is too big for a normal `kubectl apply`.
+
+`-k` uses Kustomize. [kustomization.yaml](grafana-dashboards/kustomization.yaml) turns each JSON file into a ConfigMap that Grafana loads.
+
+
+```bash
+kubectl apply -f k8s/cluster/observability/grafana-datasources.yaml
+```
+
+**Add a dashboard**
+
+1. Export the dashboard from Grafana as JSON and save it as `grafana-dashboards/<folder>-<name>.json`. Its `uid` must be unique.
+
+2. Add it to `configMapGenerator` in `kustomization.yaml`:
+
+```yaml
+  - name: hardware-dashboard-fans
+    files: [hardware-fans.json]
+    options: {annotations: {grafana_folder: Hardware}}
+```
+
+3. Deploy.
+
+**Change a dashboard**
+
+Edit the JSON file and deploy. Grafana does not let you save changes to these dashboards: edit in Grafana, export the JSON and put it into the file.
+
+**Remove or rename a dashboard**
+
+`kubectl apply` does not delete old ConfigMaps. After you update the files, delete the old one:
+
+```bash
+kubectl delete configmap -n monitoring <folder>-dashboard-<name>
+```
+
+A removed dashboard stays in Grafana (`disableDelete: true` in the Helm values), so delete it there too.
 

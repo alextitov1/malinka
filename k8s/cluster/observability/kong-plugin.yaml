@@ -1,6 +1,6 @@
 # Monitoring allowlist on kong-gw-01: home LAN only. Attached to the Grafana,
 # Prometheus and Alertmanager HTTPRoutes by
-# `konghq.com/plugins: monitoring-allowlist` (kube-prometheus-stack-values.yaml).
+# `konghq.com/plugins: monitoring-allowlist` (value-kube-prometheus-stack.yaml).
 # Prometheus and Alertmanager have no authentication, and the Prometheus admin
 # API is enabled: anyone admitted can read all metrics and delete them.
 # Loki is not exposed through Kong. In-cluster clients use the Service URLs.

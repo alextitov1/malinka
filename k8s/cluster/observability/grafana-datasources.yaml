@@ -56,3 +56,26 @@ data:
           # Service map, from metrics that Tempo writes to Prometheus
           serviceMap:
             datasourceUid: prometheus
+---
+# Prometheus again, under the name "Dashboard1", for the Grafana panels embedded
+# in the Ceph dashboard: Ceph hardcodes this name, so do not rename it
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ceph-dashboard-datasource
+  namespace: monitoring
+  labels:
+    grafana_datasource: "1"
+data:
+  ceph-datasource.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Dashboard1
+        uid: ceph-dashboard-prometheus
+        type: prometheus
+        access: proxy
+        url: http://prometheus-stack-kube-prom-prometheus.monitoring.svc:9090
+        isDefault: false
+        jsonData:
+          httpMethod: POST
+          timeInterval: 30s

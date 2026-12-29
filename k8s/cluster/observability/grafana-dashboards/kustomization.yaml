@@ -1,0 +1,91 @@
+# Grafana dashboards, loaded by the Grafana sidecar.
+# Files: <folder>-<name>.json, ConfigMaps: <folder>-dashboard-<name>
+# Deployment: see "Grafana dashboards" in ../README.md
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+generatorOptions:
+  disableNameSuffixHash: true
+  labels:
+    grafana_dashboard: "1"
+configMapGenerator:
+  # Ceph
+  - name: ceph-dashboard-application-overview
+    files: [ceph-application-overview.json]
+    options: {annotations: {grafana_folder: Ceph}}
+  - name: ceph-dashboard-cephfs
+    files: [ceph-cephfs.json]
+    options: {annotations: {grafana_folder: Ceph}}
+  - name: ceph-dashboard-cephfs-subvolume
+    files: [ceph-cephfs-subvolume.json]
+    options: {annotations: {grafana_folder: Ceph}}
+  - name: ceph-dashboard-cluster
+    files: [ceph-cluster.json]
+    options: {annotations: {grafana_folder: Ceph}}
+  - name: ceph-dashboard-cluster-advanced
+    files: [ceph-cluster-advanced.json]
+    options: {annotations: {grafana_folder: Ceph}}
+  - name: ceph-dashboard-hardware
+    files: [ceph-hardware.json]
+    options: {annotations: {grafana_folder: Ceph}}
+  - name: ceph-dashboard-hardware-compression
+    files: [ceph-hardware-compression.json]
+    options: {annotations: {grafana_folder: Ceph}}
+  - name: ceph-dashboard-host-details
+    files: [ceph-host-details.json]
+    options: {annotations: {grafana_folder: Ceph}}
+  - name: ceph-dashboard-hosts-overview
+    files: [ceph-hosts-overview.json]
+    options: {annotations: {grafana_folder: Ceph}}
+  - name: ceph-dashboard-multi-cluster-overview
+    files: [ceph-multi-cluster-overview.json]
+    options: {annotations: {grafana_folder: Ceph}}
+  - name: ceph-dashboard-node-exporter
+    files: [ceph-node-exporter.json]
+    options: {annotations: {grafana_folder: Ceph}}
+  - name: ceph-dashboard-nvmeof
+    files: [ceph-nvmeof.json]
+    options: {annotations: {grafana_folder: Ceph}}
+  - name: ceph-dashboard-nvmeof-performance
+    files: [ceph-nvmeof-performance.json]
+    options: {annotations: {grafana_folder: Ceph}}
+  - name: ceph-dashboard-osd-device-details
+    files: [ceph-osd-device-details.json]
+    options: {annotations: {grafana_folder: Ceph}}
+  - name: ceph-dashboard-osds-overview
+    files: [ceph-osds-overview.json]
+    options: {annotations: {grafana_folder: Ceph}}
+  - name: ceph-dashboard-pool-detail
+    files: [ceph-pool-detail.json]
+    options: {annotations: {grafana_folder: Ceph}}
+  - name: ceph-dashboard-pool-overview
+    files: [ceph-pool-overview.json]
+    options: {annotations: {grafana_folder: Ceph}}
+  - name: ceph-dashboard-radosgw-detail
+    files: [ceph-radosgw-detail.json]
+    options: {annotations: {grafana_folder: Ceph}}
+  - name: ceph-dashboard-radosgw-overview
+    files: [ceph-radosgw-overview.json]
+    options: {annotations: {grafana_folder: Ceph}}
+  - name: ceph-dashboard-radosgw-sync-overview
+    files: [ceph-radosgw-sync-overview.json]
+    options: {annotations: {grafana_folder: Ceph}}
+  - name: ceph-dashboard-rbd-details
+    files: [ceph-rbd-details.json]
+    options: {annotations: {grafana_folder: Ceph}}
+  - name: ceph-dashboard-rbd-overview
+    files: [ceph-rbd-overview.json]
+    options: {annotations: {grafana_folder: Ceph}}
+  - name: ceph-dashboard-rgw-s3-analytics
+    files: [ceph-rgw-s3-analytics.json]
+    options: {annotations: {grafana_folder: Ceph}}
+  - name: ceph-dashboard-smb-overview
+    files: [ceph-smb-overview.json]
+    options: {annotations: {grafana_folder: Ceph}}
+  # Hardware
+  - name: hardware-dashboard-disks
+    files: [hardware-disks.json]
+    options: {annotations: {grafana_folder: Hardware}}
+  - name: hardware-dashboard-nodes
+    files: [hardware-nodes.json]
+    options: {annotations: {grafana_folder: Hardware}}

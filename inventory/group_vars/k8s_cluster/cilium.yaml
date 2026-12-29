@@ -32,15 +32,15 @@ cilium_enable_hubble_ui: true
 
 # Cilium's mount-cgroup, apply-sysctl-overwrites and install-cni-binaries init
 # containers copy helper binaries into /opt/cni/bin. kubespray creates that
-# directory owned by `kube_owner` (kube) with mode 0755, while those containers
-# run as root with capabilities dropped -- so root, not owning the directory,
-# lacks CAP_DAC_OVERRIDE and the copy fails with:
+# directory owned by `kube_owner` with mode 0755. With the old default owner
+# `kube`, those containers ran as root with capabilities dropped, so root
+# did not own the directory, lacked CAP_DAC_OVERRIDE and the copy failed with:
 #   cp: cannot create regular file '/hostbin/cilium-mount': Permission denied
-# The agent then never starts, the operator taints every node
-# node.cilium.io/agent-not-ready, and nothing new can schedule (this took
+# The agent then never started, the operator tainted every node
+# node.cilium.io/agent-not-ready, and nothing new could schedule (this took
 # CoreDNS down once already). install-cni-binaries drops ALL capabilities and
-# has no per-container chart key, so the global privileged flag is the only
-# setting that covers all three.
+# has no per-container chart key, so the global privileged flag was used to
+# cover all three. It is retained while kube_owner is changed to root.
 cilium_extra_values:
   securityContext:
     privileged: true
@@ -52,6 +52,10 @@ cilium_extra_values:
   # not Cilium (its gateway-api and ingress-controller are both disabled).
   envoy:
     enabled: false
+  # Without this, the agent still runs the bundled `cilium-envoy --version`
+  # every two minutes, and each run crashes and leaves a core dump. It turns off
+  # HTTP- and DNS-aware (L7) policies; standard NetworkPolicies still work.
+  l7Proxy: false
 
 
 # --- Stage 2b: Cilium BGP replaces MetalLB ---------------------------------

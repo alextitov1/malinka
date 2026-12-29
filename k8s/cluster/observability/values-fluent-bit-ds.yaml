@@ -1,0 +1,106 @@
+# Fluent Bit Helm values: one pod per node, sends container and host logs to Loki
+# Anything not set here is the chart default
+
+env:
+  - name: NODE_NAME
+    valueFrom:
+      fieldRef:
+        fieldPath: spec.nodeName
+
+resources:
+  limits:
+    memory: 256Mi
+  requests:
+    cpu: 50m
+    memory: 64Mi
+
+# Runs as root (image default), needed to read the node logs, but without extra privileges
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+config:
+  # Chart defaults, except:
+  # - DB: read positions survive restarts
+  # - No Systemd_Filter: the whole journal is collected, not only kubelet. That
+  #   includes the kernel, etcd, and what the nodes write to /var/log/messages
+  inputs: |
+    [INPUT]
+        Name tail
+        Path /var/log/containers/*.log
+        multiline.parser docker, cri
+        Tag kube.*
+        DB /var/lib/fluent-bit/containers.db
+        Mem_Buf_Limit 5MB
+        Skip_Long_Lines On
+
+    [INPUT]
+        Name systemd
+        Tag host.*
+        DB /var/lib/fluent-bit/systemd.db
+        Read_From_Tail On
+
+  # Chart defaults, except:
+  # - Merge_Log Off: Loki stores the original line; parse JSON in queries with `| json`
+  # - Buffer_Size 0 (no limit): the metadata of the Rook OSD pods is over the 32 KB
+  #   default, and their logs would arrive without labels
+  filters: |
+    [FILTER]
+        Name kubernetes
+        Match kube.*
+        Merge_Log Off
+        Buffer_Size 0
+        K8S-Logging.Parser On
+        K8S-Logging.Exclude On
+
+    [FILTER]
+        Name record_modifier
+        Match host.*
+        Allowlist_key MESSAGE
+        Allowlist_key SYSLOG_IDENTIFIER
+        Allowlist_key _SYSTEMD_UNIT
+        Allowlist_key PRIORITY
+
+  # Labels are few on purpose: every combination of values is a Loki stream.
+  # The systemd unit is structured metadata, not a label: every login session
+  # has its own unit (session-123.scope)
+  outputs: |
+    [OUTPUT]
+        Name loki
+        Match kube.*
+        Host loki.monitoring.svc
+        Labels job=fluent-bit, node=${NODE_NAME}, namespace=$kubernetes['namespace_name'], pod=$kubernetes['pod_name'], container=$kubernetes['container_name']
+        Remove_Keys kubernetes, stream, time, _p
+        Drop_Single_Key raw
+        Retry_Limit False
+
+    [OUTPUT]
+        Name loki
+        Match host.*
+        Host loki.monitoring.svc
+        Labels job=systemd, node=${NODE_NAME}, identifier=$SYSLOG_IDENTIFIER
+        Structured_Metadata unit=$_SYSTEMD_UNIT, priority=$PRIORITY
+        Remove_Keys SYSLOG_IDENTIFIER, _SYSTEMD_UNIT, PRIORITY
+        Drop_Single_Key raw
+        Retry_Limit False
+
+extraVolumes:
+  # The nodes keep their journal in memory only
+  - name: journal
+    hostPath:
+      path: /run/log/journal
+      type: Directory
+  - name: state
+    hostPath:
+      path: /var/lib/fluent-bit
+      type: DirectoryOrCreate
+
+extraVolumeMounts:
+  - name: journal
+    mountPath: /run/log/journal
+    readOnly: true
+  - name: state
+    mountPath: /var/lib/fluent-bit

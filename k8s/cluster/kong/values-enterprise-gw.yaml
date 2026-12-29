@@ -3,7 +3,7 @@
 
 image:
   repository: kong/kong-gateway
-  tag: "3.13-rhel"
+  tag: "3.17-rhel"
 
 # Number of Gateway pods (proxy/data plane).
 replicaCount: 1
@@ -31,9 +31,16 @@ env:
   database: "off"
   # role: "traditional" # In DBC-less or traditional mode, not hybrid
   admin_listen: "0.0.0.0:8001, 0.0.0.0:8444 http2 ssl"
-  admin_gui_url: "https://k.4esnok.su/manager"
-  admin_gui_api_url: "https://k.4esnok.su/admin"
-  admin_gui_path: "/manager"
+  admin_gui_url: "https://kong.k.4esnok.su"
+  admin_gui_api_url: "https://kong-admin.k.4esnok.su"
+  admin_gui_path: "/"
+  # Load only the plugins in use. Kong otherwise loads all ~110 bundled plugins
+  # ("bundled"). A KongPlugin for anything else is rejected by Kong, which fails
+  # KIC's whole config sync, not just that route.
+  plugins: "ip-restriction,opentelemetry"
+  # Create traces; opentelemetry-plugin.yaml sends them to Tempo
+  tracing_instrumentations: "all"
+  tracing_sampling_rate: "1" # every request (Kong default 0.01)
 
 # In split mode, KIC runs in a dedicated controller-only release.
 ingressController:
@@ -43,6 +50,14 @@ ingressController:
 proxy:
   enabled: true
   type: LoadBalancer 
+  # Pinned: *.k.4esnok.su resolves to this address. Under MetalLB it was assigned
+  # dynamically, which would have let Cilium LB IPAM hand out a different IP when
+  # MetalLB was retired and silently break every ingress hostname.
+  loadBalancerIP: 10.100.2.200
+  # Local: Kong sees the real client IP instead of a Cilium SNAT address
+  # (10.234.x), which the ip-restriction allowlist depends on. Cilium then
+  # advertises 10.100.2.200 over BGP only from the node running the Kong pod.
+  externalTrafficPolicy: Local
   http:
     enabled: true
   tls:

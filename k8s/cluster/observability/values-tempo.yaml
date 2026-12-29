@@ -1,0 +1,95 @@
+# Tempo Helm values: one replica, data on a Ceph block volume
+
+tempo:
+  # -- No anonymous usage reports to Grafana Labs (chart default true)
+  reportingEnabled: false
+  # -- Same as Loki, so trace and log links expire together (chart default 24h)
+  retention: 336h # 14 days
+  receivers:
+    # OpenTelemetry only. Null each protocol: the chart fails to render without `jaeger.protocols`
+    jaeger:
+      protocols:
+        grpc: null
+        thrift_binary: null
+        thrift_compact: null
+        thrift_http: null
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 0.0.0.0:4317
+        http:
+          endpoint: 0.0.0.0:4318
+  resources:
+    limits:
+      memory: 1Gi
+    requests:
+      cpu: 100m
+      memory: 256Mi
+  extraEnv:
+    # Go does not see the memory limit above; without this it frees memory too late.
+    # Keep at about 80% of the limit
+    - name: GOMEMLIMIT
+      value: 800MiB
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop:
+        - ALL
+
+  # -- Turn traces into metrics and send them to Prometheus,
+  # which needs enableRemoteWriteReceiver
+  metricsGenerator:
+    enabled: true
+    remoteWriteUrl: http://prometheus-stack-kube-prom-prometheus.monitoring.svc:9090/api/v1/write
+    storage:
+      path: /var/tempo/metrics # on the volume; the default, /tmp/tempo, is lost on restart
+    processor:
+      span_metrics:
+        dimensions:
+          - http.host # one set of numbers per site
+        # Only whole requests, not every internal step: keeps the series count low
+        filter_policies:
+          - include:
+              match_type: strict
+              attributes:
+                - key: kind
+                  value: SPAN_KIND_SERVER
+  overrides:
+    defaults:
+      metrics_generator:
+        processors:
+          - span-metrics # request counts and times
+          - service-graphs # service map
+
+persistence:
+  enabled: true
+  storageClassName: ceph-block-2-1
+  size: 10Gi
+
+# -- Keep ClusterIP: Tempo has no authentication
+service:
+  type: ClusterIP
+
+# -- Tempo's own metrics, scraped by Prometheus
+serviceMonitor:
+  enabled: true
+
+# Prefer vaio1, which has the most free memory, then a Pi 5, then any node
+affinity:
+  nodeAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        preference:
+          matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - vaio1
+      - weight: 50
+        preference:
+          matchExpressions:
+            - key: hw
+              operator: In
+              values:
+                - pi5

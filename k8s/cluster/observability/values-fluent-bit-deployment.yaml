@@ -1,0 +1,46 @@
+# Fluent Bit Helm values: one pod for the cluster, sends Kubernetes events to Loki
+# Separate from values-fluent-bit-ds.yaml: in a DaemonSet, every pod would send every event
+
+# Keeps this pod apart from the `fluent-bit-ds` DaemonSet in label selectors
+nameOverride: fluent-bit-deployment
+
+kind: Deployment
+# Keep at 1: each replica would send every event
+replicaCount: 1
+
+rbac:
+  eventsAccess: true
+
+resources:
+  limits:
+    memory: 128Mi
+  requests:
+    cpu: 10m
+    memory: 32Mi
+
+# Reads the Kubernetes API only, so root is not needed
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+config:
+  inputs: |
+    [INPUT]
+        Name kubernetes_events
+        Tag k8s_events
+
+  filters: ""
+
+  outputs: |
+    [OUTPUT]
+        Name loki
+        Match k8s_events
+        Host loki.monitoring.svc
+        Labels job=kubernetes-events, namespace=$metadata['namespace']
+        Retry_Limit False

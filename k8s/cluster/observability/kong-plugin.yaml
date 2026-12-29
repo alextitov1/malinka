@@ -1,0 +1,23 @@
+# Monitoring allowlist on kong-gw-01: home LAN only. Attached to the Grafana,
+# Prometheus and Alertmanager HTTPRoutes by
+# `konghq.com/plugins: monitoring-allowlist` (kube-prometheus-stack-values.yaml).
+# Prometheus and Alertmanager have no authentication, and the Prometheus admin
+# API is enabled: anyone admitted can read all metrics and delete them.
+# Loki is not exposed through Kong. In-cluster clients use the Service URLs.
+#
+# Apply this before the Helm release: the routes refer to it by name.
+#
+# Needs Kong to see real client IPs (proxy externalTrafficPolicy: Local in
+# k8s/cluster/kong/values-enterprise-gw.yaml); 10.234.0.0/16 (pods, Cilium
+# SNAT) is deliberately not listed.
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: monitoring-allowlist
+  namespace: monitoring
+plugin: ip-restriction
+config:
+  allow:
+    - 192.168.88.0/24   # home LAN
+  status: 403
+  message: Forbidden

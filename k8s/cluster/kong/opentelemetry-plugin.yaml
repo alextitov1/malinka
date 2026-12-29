@@ -1,0 +1,20 @@
+# Sends traces of every request through kong-gw-01 to Tempo. Global: applies to
+# all routes, no `konghq.com/plugins` annotation needed.
+#
+# Needs `opentelemetry` in env.plugins and tracing_instrumentations set in
+# values-enterprise-gw.yaml. Apply this after that upgrade, and delete it before
+# removing them: Kong rejects a plugin it has not loaded, which fails KIC's whole
+# config sync.
+apiVersion: configuration.konghq.com/v1
+kind: KongClusterPlugin
+metadata:
+  name: opentelemetry
+  labels:
+    global: "true"
+  annotations:
+    kubernetes.io/ingress.class: kong
+plugin: opentelemetry
+config:
+  traces_endpoint: http://tempo.monitoring.svc.malinka-cl.lan:4318/v1/traces
+  resource_attributes:
+    service.name: kong

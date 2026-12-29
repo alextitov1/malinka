@@ -17,7 +17,7 @@ alertmanager:
     storage:
       volumeClaimTemplate:
         spec:
-          storageClassName: ceph-fs-3-2
+          storageClassName: ceph-block-2-1
           accessModes: ["ReadWriteOnce"]
           resources:
             requests:
@@ -33,6 +33,10 @@ alertmanager:
         gethomepage.dev/description: Alert routing
         gethomepage.dev/group: Cluster
         gethomepage.dev/icon: alertmanager.png
+        gethomepage.dev/href: "https://alertmanager.k.4esnok.su/"
+        konghq.com/protocols: "https"
+        konghq.com/https-redirect-status-code: "301"
+        konghq.com/plugins: monitoring-allowlist
       hostnames:
         - alertmanager.k.4esnok.su
       parentRefs:
@@ -63,6 +67,9 @@ prometheus:
     ## ref: https://prometheus.io/docs/prometheus/latest/querying/api/#tsdb-admin-apis
     enableAdminAPI: true
     ##
+    ## Accept metrics that Tempo generates from traces (/api/v1/write)
+    enableRemoteWriteReceiver: true
+    ##
     ## Configure access to Prometheus via dedicated hostname
     ## --web.external-url Prometheus command line parameter
     externalUrl: https://prometheus.k.4esnok.su
@@ -80,7 +87,7 @@ prometheus:
     walCompression: true
     # Retention data configuration
     retention: 14d
-    retentionSize: 50GB
+    retentionSize: 4GB
     ## Enable Experimental Features
     # ref: https://prometheus.io/docs/prometheus/latest/feature_flags/
     enableFeatures:
@@ -97,11 +104,11 @@ prometheus:
     storageSpec:
       volumeClaimTemplate:
         spec:
-          storageClassName: ceph-fs-3-2
+          storageClassName: ceph-block-2-1
           accessModes: ["ReadWriteOnce"]
           resources:
             requests:
-              storage: 50Gi
+              storage: 5Gi
     # Additional external labels to be added to all metrics
     externalLabels:
       cluster: malinka-cl
@@ -116,6 +123,10 @@ prometheus:
         gethomepage.dev/description: Metrics
         gethomepage.dev/group: Cluster
         gethomepage.dev/icon: prometheus.png
+        gethomepage.dev/href: "https://prometheus.k.4esnok.su/"
+        konghq.com/protocols: "https"
+        konghq.com/https-redirect-status-code: "301"
+        konghq.com/plugins: monitoring-allowlist
       hostnames:
         - prometheus.k.4esnok.su
       parentRefs:
@@ -146,13 +157,28 @@ kube-state-metrics:
 grafana:
   fullnameOverride: grafana
   # Admin user password
-  adminPassword: "grafana"
+  admin:
+    existingSecret: grafana-admin
+    userKey: username
+    passwordKey: password
   # grafana configuration
   grafana.ini:
     server:
       domain: grafana.k.4esnok.su
       root_url: "https://%(domain)s/"
       serve_from_sub_path: false
+    server.custom_response_headers:
+      Content-Security-Policy: "frame-ancestors 'self' https://ceph.k.4esnok.su"
+    security:
+      allow_embedding: true
+    # Send Grafana's own traces to Tempo
+    tracing.opentelemetry:
+      sampler_type: const
+      sampler_param: 1 # every request
+      filter_operational_endpoints: true # skip /metrics and health checks
+    tracing.opentelemetry.otlp:
+      address: tempo.monitoring.svc:4317
+      propagation: w3c
   ##
   ## Provisioning sidecars
   ##
@@ -191,6 +217,10 @@ grafana:
         gethomepage.dev/description: Dashboards
         gethomepage.dev/group: Cluster
         gethomepage.dev/icon: grafana.png
+        gethomepage.dev/href: "https://grafana.k.4esnok.su/"
+        konghq.com/protocols: "https"
+        konghq.com/https-redirect-status-code: "301"
+        konghq.com/plugins: monitoring-allowlist
       hostnames:
         - grafana.k.4esnok.su
       parentRefs:

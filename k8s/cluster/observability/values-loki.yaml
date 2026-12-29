@@ -1,0 +1,96 @@
+# Loki Helm values: one replica, data on a Ceph block volume
+
+global:
+  # -- This cluster's DNS domain (chart default cluster.local)
+  clusterDomain: malinka-cl.lan
+
+# -- Run all Loki components in a single pod
+deploymentMode: Monolithic
+
+loki:
+  # -- Single tenant: no X-Scope-OrgID header needed
+  auth_enabled: false
+  commonConfig:
+    replication_factor: 1
+  storage:
+    type: filesystem # chart default is s3
+  schemaConfig:
+    configs:
+      # Do not edit an entry once it holds data
+      - from: "2026-12-01"
+        store: tsdb
+        object_store: filesystem
+        schema: v13
+        index:
+          prefix: loki_index_
+          period: 24h
+  compactor:
+    # Without this, retention_period deletes nothing
+    retention_enabled: true
+    delete_request_store: filesystem
+  limits_config:
+    retention_period: 336h # 14 days
+
+singleBinary:
+  replicas: 1
+  persistence:
+    enabled: true
+    storageClass: ceph-block-2-1
+    size: 10Gi
+  # -- Service `loki`, used by Grafana and the log collector (chart defaults)
+  service:
+    # Keep ClusterIP: Loki has no authentication
+    type: ClusterIP
+    annotations: {}
+    labels: {}
+    sessionAffinity: ""
+    ipFamilyPolicy: ""
+  resources:
+    limits:
+      memory: 1Gi
+    requests:
+      cpu: 100m
+      memory: 256Mi
+  # Prefer vaio1, which has the most free memory, then a Pi 5, then any node
+  affinity:
+    nodeAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          preference:
+            matchExpressions:
+              - key: kubernetes.io/hostname
+                operator: In
+                values:
+                  - vaio1
+        - weight: 50
+          preference:
+            matchExpressions:
+              - key: hw
+                operator: In
+                values:
+                  - pi5
+
+# -- Not used in Monolithic mode; the chart fails to render unless they are 0
+read:
+  replicas: 0
+write:
+  replicas: 0
+backend:
+  replicas: 0
+
+# -- Memcached: the defaults reserve 8 GB and 1 GB
+chunksCache:
+  enabled: false
+resultsCache:
+  enabled: false
+
+# -- Optional extras
+gateway:
+  enabled: false
+lokiCanary:
+  enabled: false
+test:
+  enabled: false
+sidecar:
+  rules: # log alert rules
+    enabled: false

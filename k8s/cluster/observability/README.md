@@ -1,101 +1,176 @@
-# Add the prometheus-community Helm repo
+TODO
 
+- pi in memory logs
+- Kubernetes API and etcd tracing: etcd on malinka3 is already slow.
+- grafana dashboard management
+
+# Observability stack
+
+![observability-stack](../../../docs/pics/observability-stack.svg)
+
+# Loki
+
+**Loki** - log storage; Browse logs in Grafana
+
+[Fluent Bit](#fluent-bit) collects the logs and sends them to Loki.
+
+**Installation**
+
+**1. Add the Grafana Community Helm Repository**
+```bash
+helm repo add grafana-community https://grafana-community.github.io/helm-charts
+helm repo update
 ```
+
+**2. Install Loki**
+```bash
+helm upgrade --install loki grafana-community/loki \
+  --namespace monitoring \
+  --create-namespace \
+  --version 22.8.0 \
+  -f k8s/cluster/observability/values-loki.yaml
+```
+
+**3. Add the Grafana datasource**
+```bash
+kubectl apply -f k8s/cluster/observability/grafana-datasources.yaml
+```
+
+## Fluent Bit
+
+**Fluent Bit** - log collector.
+
+Installed as two Helm releases:
+
+- `fluent-bit-ds` runs as daemonset; collects container and node logs
+
+- `fluent-bit-deployment` runs a single pod deployment. It collects Kubernetes events.
+
+**Installation**
+
+**1. Add the Fluent Helm Repository**
+```bash
+helm repo add fluent https://fluent.github.io/helm-charts
+helm repo update
+```
+
+**2. Install Fluent Bit**
+```bash
+helm upgrade --install fluent-bit-ds fluent/fluent-bit \
+  --namespace monitoring \
+  --version 0.59.1 \
+  -f k8s/cluster/observability/values-fluent-bit-ds.yaml
+
+helm upgrade --install fluent-bit-deployment fluent/fluent-bit \
+  --namespace monitoring \
+  --version 0.59.1 \
+  -f k8s/cluster/observability/values-fluent-bit-deployment.yaml
+```
+
+# Tempo
+
+**Tempo** - trace storage; Browse traces in Grafana
+
+Apps send traces to Tempo with OpenTelemetry (OTLP). It works inside the cluster only and has no login:
+
+- gRPC: `tempo.monitoring.svc:4317`
+
+- HTTP: `http://tempo.monitoring.svc:4318`
+
+Trace sources:
+
+- Grafana: `tracing.opentelemetry` in `kube-prometheus-stack-values.yaml`
+
+- Kong: every request, see [opentelemetry-plugin.yaml](../kong/opentelemetry-plugin.yaml)
+
+**Installation**
+
+**1. Install Tempo**
+
+Uses the Grafana Community Helm repository, added in [Loki](#loki).
+
+```bash
+helm upgrade --install tempo grafana-community/tempo \
+  --namespace monitoring \
+  --version 3.2.2 \
+  -f k8s/cluster/observability/values-tempo.yaml
+```
+
+**2. Add the Grafana datasource**
+
+The file holds both the Loki and Tempo datasources.
+
+```bash
+kubectl apply -f k8s/cluster/observability/grafana-datasources.yaml
+```
+
+**Find traces**
+
+In Grafana, open Explore, select Tempo and run a TraceQL query:
+
+- `{resource.service.name="grafana"}` - all Grafana traces
+
+- `{resource.service.name="kong" && span.http.host="cloud.k.4esnok.su"}` - requests to one site
+
+- `{duration > 1s}` - slow spans
+
+New traces appear in search after about a minute.
+
+**Metrics from traces**
+
+Tempo counts requests and their times, per site, and sends the numbers to Prometheus (`metricsGenerator` in `values-tempo.yaml`). Prometheus accepts them because of `enableRemoteWriteReceiver` in `kube-prometheus-stack-values.yaml`.
+
+
+# Prometheus and Grafana
+
+**Prometheus** - metrics storage; Browse metrics in Grafana
+
+Installed as one Helm release, `prometheus-stack` (chart `kube-prometheus-stack`):
+
+- Prometheus Operator: sets up monitoring from Kubernetes resources such as `ServiceMonitor` and `PodMonitor`
+
+- Prometheus: collects and stores metrics
+
+- Grafana: dashboards, with a set for Kubernetes included
+
+- Alertmanager: routes alerts; default Kubernetes alert rules are included
+
+- kube-state-metrics: state of pods, deployments and other cluster objects (deployments, queries kube api and expose metrics to Prometheus)
+
+- Node Exporter: CPU, memory and disk metrics of the nodes
+
+Web pages, open from the home LAN only:
+
+- Grafana: `https://grafana.k.4esnok.su`
+
+- Prometheus: `https://prometheus.k.4esnok.su`, no login
+
+- Alertmanager: `https://alertmanager.k.4esnok.su`, no login
+
+**Installation**
+
+**1. Add the Prometheus Community Helm Repository**
+```bash
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
 helm repo update
 ```
 
-# Install the stack into a new namespace called 'monitoring'
+**2. Prepare the `monitoring` namespace**
 
+```bash
+kubectl apply -f k8s/cluster/observability/kong-plugin.yaml
 ```
-helm install prometheus-stack prometheus-community/kube-prometheus-stack \
+
+**3. Install the stack**
+```bash
+helm upgrade --install prometheus-stack prometheus-community/kube-prometheus-stack \
   --namespace monitoring \
   --create-namespace \
-  --version 84.1.0 \
-  --values k8s/cluster/observability/kube-prometheus-stack-values.yaml
+  --version 96.2.1 \
+  -f k8s/cluster/observability/kube-prometheus-stack-values.yaml
 ```
 
-Prometheus Operator: It installs the Prometheus Operator, which lets you configure monitoring declaratively using Kubernetes Custom Resources (like ServiceMonitor and PodMonitor).
-All-in-One Bundle: It automatically provisions the entire stack:
-* Prometheus (for metrics storage & scraping)
-* Grafana (pre-loaded with excellent Kubernetes dashboards)
-* Alertmanager (for routing alerts)
-* kube-state-metrics (for cluster-level metrics like pod states, deployments, etc.)
-* Node Exporter (for machine-level CPU/memory/disk metrics on your nodes)
-* Pre-configured Alerts: It comes with thoughtful default alert rules for Kubernetes health (e.g., node down, high CPU, crashlooping pods).
+## Grafana dashboards
 
-<!-- ## Raspberry Pi temperature monitoring
+TBD
 
-The stack is configured to reuse the built-in `prometheus-node-exporter` DaemonSet for Raspberry Pi thermal metrics.
-
-### What is added
-
-- enables the node-exporter textfile collector
-- mounts host thermal files from `/sys/class/thermal`
-- runs a lightweight sidecar that writes Prometheus metrics into the textfile collector directory
-- limits real thermal collection to the Raspberry Pi node `malinka3`
-
-### Exposed metrics
-
-- `pi_thermal_zone_temperature_celsius`
-- `pi_thermal_zone_temperature_millidegrees`
-- `pi_thermal_scrape_success`
-
-Labels:
-
-- `hostname`
-- `zone`
-- `type`
-
-### Deploy or upgrade
-
-If the stack is already installed, apply the updated values with a Helm upgrade.
-
-```
-helm upgrade prometheus-stack prometheus-community/kube-prometheus-stack \
-  --namespace monitoring \
-  --version 84.1.0 \
-  --values k8s/cluster/observability/kube-prometheus-stack-values.yaml
-```
-
-### Verify the collector in Kubernetes
-
-After the upgrade:
-
-1. check that the `node-exporter` pod on `malinka3` has the `pi-thermal-collector` sidecar
-2. verify the generated file exists in `/var/lib/node-exporter/textfile-collector/pi_thermal.prom`
-3. confirm `/metrics` contains `pi_thermal_` series
-4. create a Grafana panel or dashboard manually using the PromQL examples below
-
-### Example PromQL
-
-CPU / main thermal zone in Celsius:
-
-`pi_thermal_zone_temperature_celsius{hostname="malinka3"}`
-
-Average Pi temperature over 5 minutes:
-
-`avg_over_time(pi_thermal_zone_temperature_celsius{hostname="malinka3"}[5m])`
-
-Only show successful collection:
-
-`pi_thermal_zone_temperature_celsius{hostname="malinka3"} and on() (pi_thermal_scrape_success == 1)`
-
-### Grafana panel idea
-
-Create a time series panel with:
-
-- query: `pi_thermal_zone_temperature_celsius{hostname="malinka3"}`
-- unit: `celsius (°C)`
-- legend: `{{zone}} {{type}}`
-
-Useful stat panels:
-
-- `pi_thermal_scrape_success{hostname="malinka3"}`
-- `pi_thermal_target_enabled{hostname="malinka3",target_hostname="malinka3"}`
-
-### Notes
-
-- Raspberry Pi thermal zones vary by kernel and model, so the `type` label may differ.
-- The sidecar writes metrics every 30 seconds.
-- No alerting rules are added yet. -->

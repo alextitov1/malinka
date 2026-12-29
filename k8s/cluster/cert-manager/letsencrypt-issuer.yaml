@@ -14,4 +14,4 @@ spec:
           email: admin@4esnok.su
           apiTokenSecretRef:
             name: cloudflare-api-token-secret
-            key: api-token
+            key: credential 

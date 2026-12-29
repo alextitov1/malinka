@@ -140,6 +140,14 @@ prometheus:
 # Prometheus Node Exporter Configuration
 prometheus-node-exporter:
   fullnameOverride: node-exporter
+  # Use the node name instead of the node IP:port as the "instance" label;
+  # the Ceph dashboards look up node metrics by hostname
+  prometheus:
+    monitor:
+      relabelings:
+        - action: replace
+          sourceLabels: [__meta_kubernetes_pod_node_name]
+          targetLabel: instance
   extraArgs:
     - --collector.textfile.directory=/var/lib/node-exporter/textfile-collector
   extraHostVolumeMounts:

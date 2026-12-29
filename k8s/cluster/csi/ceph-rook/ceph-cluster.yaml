@@ -40,6 +40,11 @@ spec:
 
   monitoring:
     enabled: true
+    # Use the node name instead of the pod IP:port as the "instance" label
+    relabelings:
+      - action: replace
+        sourceLabels: [__meta_kubernetes_pod_node_name]
+        targetLabel: instance
 
   # -- Ceph config options; Rook applies them with `ceph config set` on every
   #    reconcile, so they survive a cluster rebuild.
@@ -54,6 +59,13 @@ spec:
       # mon_target_pg_per_osd: "100"
       # mon_max_pg_per_osd: "250"
       osd_pool_default_pg_num: "4" # starting PG count for new pools only (default 32)
+
+    mon:
+      # Do not rewrite the whole mon database (~50 MB) after every trim (default true).
+      # It ran every ~100 s on the SSD shared with etcd and set off most of the
+      # etcd stalls (> 1 s) on malinka2 and malinka3. RocksDB still compacts by
+      # itself, less often; the mon database may grow somewhat.
+      mon_compact_on_trim: "false"
 
     osd:
       # To relax BLUESTORE_SLOW_OP_ALERT

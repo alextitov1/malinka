@@ -1,0 +1,41 @@
+---
+# Turns off the laptop screen when its own keyboard is idle. A key press turns
+# it back on. SSH sessions don't count as activity. The lid is not involved.
+#
+# This is a kernel boot argument, so the machine reboots when it changes.
+# Running pods are not moved away first.
+#
+# Run from the repo root:
+#   ansible-playbook node-init/Intel/screen-off-playbook.yaml
+#   ansible-playbook node-init/Intel/screen-off-playbook.yaml -e screen_off_after=300
+#   ansible-playbook node-init/Intel/screen-off-playbook.yaml -e screen_off_after=0
+- name: Turn off the screen when idle
+  hosts: '{{ host | default("vaio1") }}'
+  gather_facts: false
+  become: true
+
+  vars:
+    # Seconds. 0 - never turn off
+    screen_off_after: 60
+
+    screen_off_arg: "consoleblank={{ screen_off_after }}"
+
+  tasks:
+    - name: Read the boot arguments of all installed kernels
+      ansible.builtin.command: grubby --info=ALL
+      register: kernels
+      changed_when: false
+      check_mode: false
+
+    - name: Set the boot argument
+      ansible.builtin.command: "grubby --update-kernel=ALL --args={{ screen_off_arg }}"
+      when: kernel_args | reject('search', '[" ]' ~ screen_off_arg ~ '[" ]') | length > 0
+      changed_when: true
+      notify: Reboot
+      vars:
+        kernel_args: "{{ kernels.stdout_lines | select('match', 'args=') }}"
+
+  handlers:
+    - name: Reboot
+      ansible.builtin.reboot:
+        reboot_timeout: 900

@@ -19,18 +19,18 @@
     #   performance  - always the maximum frequency; fastest, hottest and loudest
     #   powersave    - always the minimum frequency (800 MHz on vaio1); very slow
     #   userspace    - fixed frequency set by hand via scaling_setspeed; not useful here
-    cpu_governor: schedutil
+    cpu_governor: ondemand
 
     # Short boosts above the base frequency:
     #   true  - allowed (up to 3.1 GHz on vaio1); faster bursts, more heat
     #   false - capped at the base frequency (about 2.5 GHz on vaio1); cooler and quieter
-    cpu_turbo: false
+    cpu_turbo: true
 
     # Sony firmware cooling profile:
     #   silent      - favours low fan noise; the CPU may run hotter
     #   balanced    - compromise between noise and temperature
     #   performance - favours cooling; the loudest
-    fan_profile: silent
+    fan_profile: performance
 
     cpu_profile_unit: cpu-profile.service
     cpu_sysfs: /sys/devices/system/cpu

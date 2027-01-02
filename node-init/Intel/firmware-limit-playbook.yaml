@@ -1,0 +1,76 @@
+---
+# Makes Linux ignore the firmware limit on the CPU frequency (ACPI _PPC).
+# Without a battery, the firmware of vaio1 holds the CPU at 2.0-2.5 GHz, even
+# when turbo is allowed in cpu-profile-playbook.yaml.
+#
+# This is a kernel boot argument, so it takes effect after a reboot.
+#
+# Run from the repo root:
+#   ansible-playbook node-init/Intel/firmware-limit-playbook.yaml
+#   ansible-playbook node-init/Intel/firmware-limit-playbook.yaml -e allow_reboot=true
+#   ansible-playbook node-init/Intel/firmware-limit-playbook.yaml -e ignore_firmware_limit=false -e allow_reboot=true
+- name: Configure the firmware limit on the CPU frequency
+  hosts: '{{ host | default("vaio1") }}'
+  gather_facts: false
+  become: true
+
+  vars:
+    #   true  - ignored. Without a battery the charger alone must cover the power
+    #           peaks; if it can't, the machine switches off without warning
+    #   false - obeyed
+    ignore_firmware_limit: true
+    # true - if a reboot is needed, do it now. Running pods are not moved away first
+    allow_reboot: false
+
+    firmware_limit_arg: processor.ignore_ppc=1
+
+  tasks:
+    - name: Read the boot arguments of all installed kernels
+      ansible.builtin.command: grubby --info=ALL
+      register: kernels
+      changed_when: false
+      check_mode: false
+
+    - name: Set the boot argument
+      ansible.builtin.command: >-
+        grubby --update-kernel=ALL
+        {{ '--args' if ignore_firmware_limit | bool else '--remove-args' }}={{ firmware_limit_arg }}
+      when: kernel_args | length != (kernel_args | select('search', wanted) | length)
+      changed_when: true
+      vars:
+        kernel_args: "{{ kernels.stdout_lines | select('match', 'args=') }}"
+        arg_pattern: '[" ]{{ firmware_limit_arg | regex_escape }}[" ]'
+        wanted: "{{ arg_pattern if ignore_firmware_limit | bool else '^(?!.*' ~ arg_pattern ~ ')' }}"
+
+    - name: Read the boot arguments in use
+      ansible.builtin.command: cat /proc/cmdline
+      register: running_args
+      changed_when: false
+      check_mode: false
+
+    - name: Say that a reboot is needed
+      ansible.builtin.debug:
+        msg: "The firmware limit setting takes effect after a reboot. To do it now, add -e allow_reboot=true"
+      when:
+        - reboot_needed | bool
+        - not allow_reboot | bool
+      vars: &reboot_needed
+        reboot_needed: "{{ (firmware_limit_arg in running_args.stdout.split()) != (ignore_firmware_limit | bool) }}"
+
+    - name: Reboot
+      ansible.builtin.reboot:
+        reboot_timeout: 900
+      when:
+        - reboot_needed | bool
+        - allow_reboot | bool
+      vars: *reboot_needed
+
+    - name: Read the frequency caps # noqa: command-instead-of-shell
+      ansible.builtin.shell: "cat /sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_max_freq"
+      register: caps
+      changed_when: false
+      check_mode: false
+
+    - name: Show the frequency caps
+      ansible.builtin.debug:
+        msg: "Maximum frequency per thread, kHz: {{ caps.stdout_lines | join(', ') }}"

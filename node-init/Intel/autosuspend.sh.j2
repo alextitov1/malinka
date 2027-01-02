@@ -10,6 +10,8 @@
 set -euo pipefail
 
 export KUBECONFIG={{ node_kubeconfig }}
+# Clock times below are in the timezone of the schedule, not of the machine
+export TZ={{ schedule_timezone }}
 KUBECTL={{ kubectl_path }}
 NODE={{ inventory_hostname }}
 WAKE_AT={{ wake_at }}

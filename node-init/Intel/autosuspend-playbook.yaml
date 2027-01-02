@@ -26,9 +26,10 @@
   become: true
 
   vars:
-    # Local time of the machine, HH:MM
+    # HH:MM in schedule_timezone, whatever timezone the machine itself uses
     sleep_at: "00:00"
     wake_at: "10:00"
+    schedule_timezone: Pacific/Auckland
     # false - keep everything installed, but don't sleep at night
     autosuspend_enabled: true
 
@@ -89,20 +90,6 @@
     - name: Turn on Wake-on-LAN now
       ansible.builtin.command: "ethtool -s {{ wol_interface }} wol g"
       when: wol_active.stdout is not search('\sWake-on:\s+g')
-      changed_when: true
-
-    ### Hardware clock
-    - name: Read the hardware clock mode
-      ansible.builtin.command: timedatectl show --property=LocalRTC --value
-      register: local_rtc
-      changed_when: false
-      check_mode: false
-
-    # In local time, the alarm is an hour off on the nights when daylight
-    # saving starts or ends.
-    - name: Keep the hardware clock in UTC
-      ansible.builtin.command: timedatectl set-local-rtc 0
-      when: local_rtc.stdout | trim == 'yes'
       changed_when: true
 
     ### Cluster access
@@ -231,7 +218,7 @@
             Description=Suspend this node every night
 
             [Timer]
-            OnCalendar=*-*-* {{ sleep_at }}:00
+            OnCalendar=*-*-* {{ sleep_at }}:00 {{ schedule_timezone }}
             AccuracySec=1s
             # Don't catch up on a missed night after booting in the morning
             Persistent=false
